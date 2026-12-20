@@ -112,7 +112,7 @@ class SessionMemoryTest {
             val sibling = bucket.task("other", emptyList()) { delay(10) }
             runCurrent()
             assertTrue(failed.isCompleted)
-            assertFalse(failed.isCancelled)
+            assertTrue(failed.isCancelled) // Deferred reports exceptional completion as cancelled.
             assertTrue(sibling.isActive)
             sibling.await()
             assertFalse(sibling.isCancelled)
