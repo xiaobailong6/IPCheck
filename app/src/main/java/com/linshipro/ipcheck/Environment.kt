@@ -42,13 +42,11 @@ private val platforms=listOf(
 
 @Composable fun AiSummary() {
     val go=Go.current
-    var help by remember {mutableStateOf(false)}
-    Panel(tr("AI 访问概览","AI access"),{ Link("ⓘ") {help=!help} }) {
-        if(help) Note(tr("显示公开资源的响应时间。收到响应不能确认登录和对话功能可用。","Public resource latency does not verify login or chat availability."))
+    Panel(tr("AI 访问概览","AI access"),help=tr("显示公开资源的响应时间。收到响应不能确认登录和对话功能可用。","Public resource latency does not verify login or chat availability.")) {
         platforms.chunked(2).forEach { row ->
             Row(horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                 row.forEach { (name,host,id) ->
-                    Row(Modifier.weight(1f).clickable {
+                    Row(Modifier.weight(1f).pressClick {
                         when(name) {
                             "ChatGPT"->go(Page.GPT,"")
                             "Claude"->go(Page.CLAUDE,"")
@@ -159,10 +157,9 @@ private val platforms=listOf(
             prefs.edit().putString(host,JSONArray(history).toString()).apply()
         }
     }
-    Panel(tr("出口历史 · ","Exit history · ")+history.size,{
-        Link(if(expanded) tr("收起","Hide") else tr("展开","Show")) {expanded=!expanded}
-    }) {
-        if(expanded) {
+    Panel {
+        Disclosure(tr("出口历史  ·  ","Exit history  ·  ")+history.size+tr(" 条 · 本机"," on this device"),
+            expanded,{expanded=!expanded}) {
             Note(tr("仅在本机保留最近 20 条变更。","Up to 20 changes stored on this device."))
             if(history.isNotEmpty()) Link(tr("清空历史","Clear history")) {
                 prefs.edit().remove(host).apply()
@@ -180,9 +177,7 @@ private val platforms=listOf(
     val metrics=ctx.resources.displayMetrics
     val cm=ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     var run by remember {mutableIntStateOf(0)}
-    Panel(page.title()+" · Android",{Refresh {run++}}) {
-        Note(tr("以下是 IPCheck 进程可见的设备与网络数据，不代表 Chrome 或其他浏览器。","These readings describe IPCheck on Android. They do not describe Chrome or other browsers."))
-    }
+    Panel(page.title()+" · Android",{Refresh {run++}},help=tr("这些数据来自 IPCheck 进程可见的设备与网络信息，不代表 Chrome 或其他浏览器。","These readings describe IPCheck on Android. They do not describe Chrome or other browsers.")) {}
     key(run) {
         val net=cm.activeNetwork
         val caps=cm.getNetworkCapabilities(net)
@@ -215,12 +210,14 @@ private val platforms=listOf(
             Page.PRINT -> {
                 val hash=MessageDigest.getInstance("SHA-256").digest(fields.values.joinToString("|").toByteArray())
                     .joinToString("") { "%02x".format(it) }
-                Panel(tr("本地环境摘要","Local environment digest")) {
+                var tlsView by rememberSaveable {mutableStateOf(false)}
+                Choices(listOf(false,true),tlsView,{if(it) "JA3 / JA4" else tr("本地环境摘要","Local digest")}) {tlsView=it}
+                if(!tlsView) Panel(tr("本地环境摘要","Local environment digest")) {
                     Note(tr("由下列配置在本机生成。配置改变时摘要也会改变，不作为设备唯一标识。","Generated locally from the values below. Changes with configuration and is not a unique device ID."))
                     if(Hidden.current) Badge("••••••") else Note(hash,colors.primary)
                     fields.forEach { (k,v)-> Fact(k,v) }
                 }
-                Panel("TLS · IPCheck") {
+                else Panel("TLS · IPCheck",help=tr("服务器观察本次 Android 网络请求的 TLS 握手信息。未提供的字段显示横线。","TLS values observed by the server for this Android connection. Missing fields are shown as dashes.")) {
                     Load(run,{OneIpApi.api("/browser/tls-fingerprint")}) { tls ->
                         listOf("tlsVersion","tlsCipher","ja3","ja4","source").forEach { name ->
                             Fact(name,if(Hidden.current && name.startsWith("ja")) "••••••" else tls.str(name).ifBlank {"—"})

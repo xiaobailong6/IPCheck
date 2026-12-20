@@ -7,6 +7,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DiagnosticsTest {
+    @Test fun mapProjectionAndFallback() {
+        val equator=Coordinates(0.0,0.0).tilePoint(6)
+        assertEquals(32.0,equator.first,0.000001)
+        assertEquals(32.0,equator.second,0.000001)
+        val fallback=coordinates(JSONObject("""{"latitude":91,"longitude":0,"geo_sources":[{"lat":33.1,"lon":-80}]}"""))
+        assertEquals(Coordinates(33.1,-80.0),fallback)
+        assertNull(coordinates(JSONObject("""{"latitude":1}""")))
+        assertTrue(Coordinates(90.0,180.0).tilePoint(6).second in 0.0..64.0)
+    }
+
+    @Test fun scenarioRatingThresholds() {
+        for((ms,level) in listOf(150 to 5,151 to 4,300 to 4,600 to 3,1000 to 2,1001 to 1))
+            assertEquals(level,accessStars(List(3) {200 to ms}))
+        val fast=List(3) {200 to 35}
+        assertNull(accessStars(fast.take(2)))
+        assertNull(accessStars(fast+listOf(429 to 0)))
+        assertNull(accessAverage(listOf(4,5,3),6))
+        assertEquals(4.0,accessAverage(listOf(4,5,3),5)!!,0.001)
+    }
+
     @Test fun addresses() {
         assertTrue(validIp("203.0.113.1"))
         assertFalse(validIp("256.10.2.1"))

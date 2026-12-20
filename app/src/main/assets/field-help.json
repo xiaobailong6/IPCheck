@@ -1,0 +1,62 @@
+[
+  {
+    "name": "ASN",
+    "note": "自治系统编号，用于标识对外宣告 IP 路由的网络组织，不等同于最终使用者。",
+    "noteEn": "An ASN identifies a network announcing IP routes, not its end users."
+  },
+  {
+    "name": "CIDR",
+    "note": "无类别域间路由记法，表示 IP 地址块。斜杠后的数字越小，范围越大；IPv4 /24 包含 256 个地址，/16 包含 65,536 个地址。",
+    "noteEn": "CIDR describes an address block. A smaller prefix length means a larger block: IPv4 /24 contains 256 addresses; /16 contains 65,536."
+  },
+  {
+    "name": "PTR",
+    "note": "反向 DNS 记录，将 IP 地址映射为域名。名称由网络运营方配置，不能单独证明住宅或机房属性。",
+    "noteEn": "Reverse DNS maps an IP to a hostname. Operators configure these names; they alone do not establish residential or hosting use."
+  },
+  {
+    "name": "RPKI",
+    "note": "验证 IP 前缀与宣告 ASN 是否获得路由授权。有效表示匹配 ROA；未声明表示没有相关授权记录，不等于无效或存在威胁。",
+    "noteEn": "RPKI validates the prefix and announcing ASN against route authorizations. No ROA means no relevant record, not an invalid or malicious route."
+  },
+  {
+    "name": "Bogon",
+    "note": "私有、保留或未分配等不应出现在公共互联网路由中的地址。未命中不代表该地址一定可访问。",
+    "noteEn": "Private, reserved or unallocated addresses that should not appear in public routing. A non-bogon address is not necessarily reachable."
+  },
+  {
+    "name": "VPN",
+    "note": "该地址是否被识别为 VPN 出口。VPN 标记不等于恶意行为，未检测到也不保证没有使用 VPN。",
+    "noteEn": "Whether the IP is identified as a VPN exit. A VPN flag does not imply abuse; no detection does not rule out VPN use."
+  },
+  {
+    "name": "Tor",
+    "note": "该地址是否被识别为 Tor 出口节点。此标记反映网络出口属性，不代表用户身份。",
+    "noteEn": "Whether the IP is identified as a Tor exit. This describes the exit network, not a user identity."
+  },
+  {
+    "name": "origin",
+    "note": "根据注册国家与定位国家是否一致判断。一致时显示原生 IP；国家不同也可能来自跨境运营或数据库差异。",
+    "noteEn": "Compares registered and geolocated countries. Matching countries are labeled native. Differences can result from cross-border operations or database discrepancies."
+  },
+  {
+    "name": "kind",
+    "note": "网络组织申报的业务类型，例如 mixed 为混合网络、hosting 为托管网络；不能直接代表某一个 IP 的实际用途。",
+    "noteEn": "The network organization’s reported business type, such as mixed or hosting. It does not establish an individual IP’s use."
+  },
+  {
+    "name": "count",
+    "note": "该 ASN 关联的 IPv4 地址数量，不是当前地址段的大小，也不代表在线设备数量。",
+    "noteEn": "The IPv4 address count associated with the ASN, not the size of this block or the number of online devices."
+  },
+  {
+    "name": "proxy",
+    "note": "该 IP 是否被识别为代理出口。检测结果可能受数据库覆盖和更新时间影响。",
+    "noteEn": "Whether the address is identified as a proxy exit. Database coverage and update frequency affect detection."
+  },
+  {
+    "name": "score",
+    "note": "0–100 的综合信誉指标，越高表示数据源评估的风险越低。该分数不能保证网站可用，也不能代表任何 AI 平台的官方判定。",
+    "noteEn": "A composite 0–100 reputation indicator. Higher means lower assessed risk, but does not guarantee access or represent an AI platform’s official verdict."
+  }
+]

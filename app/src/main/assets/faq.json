@@ -1,0 +1,114 @@
+[
+  {
+    "group": "whois",
+    "name": "可以查询哪些内容？",
+    "nameEn": "What can I look up?",
+    "note": "支持域名、公网 IPv4、IPv6 和 AS 号（例如 AS15169）。域名只需填写名称，不要包含 https://、端口或路径。\n\n例如 qq.com、1.1.1.1、AS15169。查询 www.qq.com 等子域名不一定能得到独立注册记录；通常应输入实际注册的域名 qq.com。",
+    "noteEn": "Domains, public IPv4, IPv6 and AS numbers (such as AS15169) are supported. Enter a domain name without https://, a port or path. Examples: qq.com, 1.1.1.1 and AS15169. Subdomains such as www.qq.com may not have independent registration records; normally enter the registered domain, qq.com."
+  },
+  {
+    "group": "whois",
+    "name": "WHOIS 和 RDAP 有什么区别？",
+    "nameEn": "What is the difference between WHOIS and RDAP?",
+    "note": "两者都用于查询注册信息。本页使用返回结构化数据的 RDAP；域名由注册局提供数据，IP 和 ASN 由区域互联网注册机构提供数据。\n\n页面会按响应展示标识符、状态、名称服务器、事件时间及实体信息，不同注册机构提供的字段可能不同。原始 RDAP 数据入口可用于核对完整响应。",
+    "noteEn": "Both retrieve registration information. This page uses structured RDAP data: registries supply domain records and regional internet registries supply IP and ASN records. The page displays identifiers, status, name servers, event dates and entities when returned. Available fields differ across registries. Use the raw RDAP view to inspect the full response."
+  },
+  {
+    "group": "whois",
+    "name": "为什么查询失败或没有结果？",
+    "nameEn": "Why did the lookup fail or return nothing?",
+    "note": "域名后缀可能尚无可用 RDAP 服务，也可能遇到未注册域名、上游限流或连接超时。查询失败不代表域名可以注册，请以注册商结果为准。\n\n先检查拼写和输入格式，再尝试原条件重新查询。若仅某个后缀失败，可能是该注册局服务不支持或暂不可用；不要通过反复高频点击来绕过上游限流。",
+    "noteEn": "The domain suffix may not have an available RDAP service, the domain may be unregistered, or upstream rate limits or timeouts may apply. A failed lookup does not mean the domain is available; check with a registrar. Verify spelling and format, then retry. If only one suffix fails, its registry service may be unsupported or temporarily unavailable. Do not repeatedly click to bypass upstream rate limits."
+  },
+  {
+    "group": "whois",
+    "name": "为什么看不到注册人或国家信息？",
+    "nameEn": "Why is registrant or country information missing?",
+    "note": "上游可能未公开相关字段，或对联系人信息作了隐私处理。“未知”仅表示此次响应没有提供数据。\n\n域名记录中的国家通常属于注册或联系信息，不能用来判断网站服务器所在地。联系人标识符也未必是姓名；隐私代理或注册商实体可能代替注册人出现在响应中。",
+    "noteEn": "The source may omit these fields or redact contact details. “Unknown” only means the response did not provide data. A country in a domain record usually refers to registration or contact information, not the server location. Contact handles are not necessarily names; privacy proxies or registrar entities may appear instead of the registrant."
+  },
+  {
+    "group": "whois",
+    "name": "域名状态与 DNS 服务器代表什么？",
+    "nameEn": "What do domain status and name servers mean?",
+    "note": "transfer prohibited 表示限制转移，delete prohibited 表示限制删除，hold 表示暂停解析。DNS 服务器字段列出注册信息中的权威名称服务器，不代表当前网站服务器 IP。\n\nclient 前缀一般表示注册商设置的限制，server 前缀一般表示注册局设置的限制。转移锁并不表示网站不可访问；名称服务器列表也不直接表示你当前使用的递归 DNS。",
+    "noteEn": "“transfer prohibited” restricts transfers, “delete prohibited” restricts deletion, and “hold” suspends resolution. Name servers are the authoritative servers listed in registration data, not the website's current server IP. “client” usually indicates registrar restrictions and “server” registry restrictions. A transfer lock does not make a website inaccessible, and these name servers are not necessarily your current recursive DNS servers."
+  },
+  {
+    "group": "whois",
+    "name": "最近查询会自动更新吗？",
+    "nameEn": "Do recent lookups update automatically?",
+    "note": "本应用分别保留最近 10 条 IP 和 WHOIS 成功查询。点击历史优先显示已保存结果及时间；需要最新信息时，再点击“重新检测”。清除应用数据会删除本地历史。\n\n同一查询成功更新后会覆盖旧结果并排到前面，超过 10 条会移除最早保存的记录。缓存不会后台自动更新，注册状态、DNS 或到期日期发生变化时应主动重新查询。",
+    "noteEn": "This app keeps the last 10 successful IP and WHOIS lookups separately. Selecting history shows saved results and timestamps; click “Refresh” for fresh data. Clearing app data removes local history. A successful repeat lookup replaces the old result and moves it to the top. Entries beyond 10 are removed oldest first. The cache does not refresh in the background; look up again when registration, DNS or expiry details may have changed."
+  },
+  {
+    "group": "dns",
+    "name": "什么是 DNS 泄漏？",
+    "nameEn": "What is a DNS leak?",
+    "note": "使用代理或 VPN 时，域名解析请求本应同样经由代理发出。如果解析请求仍然直接发给本地运营商或系统配置的 DNS，网站与运营商就能看到你访问了哪些域名，也可能拿到与代理出口不同地区的解析结果。",
+    "noteEn": "With a proxy or VPN, name lookups should travel through the tunnel too. If they still go straight to your ISP or system resolver, the ISP can see which domains you visit and you may get answers tailored to a different region than your proxy egress."
+  },
+  {
+    "group": "dns",
+    "name": "本页如何判断？",
+    "nameEn": "How does this page decide?",
+    "note": "本页向 Surfshark、Fastly、BrowserLeaks 的随机子域发起请求，这些服务的权威 DNS 会记录是哪台递归解析器来查询的。随后与应用的 HTTP 出口（IPv4 与 IPv6）比较国家/地区：解析器出现在出口以外的国家/地区即提示可能泄漏。",
+    "noteEn": "The page requests random subdomains from Surfshark, Fastly and BrowserLeaks; their authoritative DNS records which recursive resolver asked. Resolver countries are then compared with the app's HTTP egress (IPv4 and IPv6). A resolver outside the egress country is flagged as a possible leak."
+  },
+  {
+    "group": "dns",
+    "name": "“未发现泄漏”就一定安全吗？",
+    "nameEn": "Does “No leak found” guarantee privacy?",
+    "note": "不一定。比较以国家/地区为粒度：代理与本机位于同一国家时无法区分；Google、Cloudflare 等任播公共 DNS 会就近选点，也可能显示在相邻地区。浏览器开启安全 DNS（DoH）时，结果只代表浏览器自身，其他应用仍可能泄漏。",
+    "noteEn": "Not necessarily. The comparison works per country: if the proxy and your device are in the same country they cannot be told apart, and anycast public resolvers such as Google or Cloudflare may answer from a neighbouring region. If the browser uses secure DNS (DoH), the result covers only the browser; other apps may still leak."
+  },
+  {
+    "group": "dns",
+    "name": "发现泄漏怎么修？",
+    "nameEn": "How do I fix a DNS leak?",
+    "note": "在代理客户端中启用 DNS 劫持或 fake-ip，并让远端解析走代理；使用 TUN 模式接管系统 DNS；检查 IPv6 DNS 是否绕过了隧道；也可以在浏览器中开启经代理访问的安全 DNS（DoH）。修改后重新检测。",
+    "noteEn": "Enable DNS hijacking or fake-ip in your proxy client so lookups resolve remotely, use TUN mode to capture system DNS, check that IPv6 DNS is not bypassing the tunnel, or enable secure DNS (DoH) in the browser over the proxy. Run the check again afterwards."
+  },
+  {
+    "group": "rtc",
+    "name": "WebRTC 泄露是怎么回事？",
+    "nameEn": "What is a WebRTC leak?",
+    "note": "浏览器 WebRTC 通过 ICE 和 STUN 发现点对点连接可用的地址。如果网络只代理 TCP，UDP 可能经由另一个公网地址发出。本页用 Android 原生 STUN 进行对照，不申请摄像头或麦克风权限。",
+    "noteEn": "Browsers use ICE and STUN for WebRTC. When only TCP is proxied, UDP may use a different public address. This page uses native Android STUN and requests no camera or microphone access."
+  },
+  {
+    "group": "rtc",
+    "name": "STUN 和 UDP 是什么？",
+    "nameEn": "What are STUN and UDP?",
+    "note": "UDP 是无连接传输协议。STUN 服务器把它观察到的公网映射地址返回给客户端。本页对照 Google、Cloudflare 的 STUN 映射和同一地址族的 HTTP 出口。",
+    "noteEn": "UDP is connectionless. STUN reports the mapped address observed by a server. This page compares Google and Cloudflare STUN results with HTTP addresses of the same family."
+  },
+  {
+    "group": "rtc",
+    "name": "mDNS 和内网地址暴露是什么？",
+    "nameEn": "What are mDNS and local address exposure?",
+    "note": "浏览器可能用随机的 .local 名称代替内网 IP。本页显示 Android 可见的本机接口地址和 STUN 映射，无法读取其他浏览器的 ICE 候选，也无法据此判断网页是否能读取内网地址。",
+    "noteEn": "Browsers can mask local addresses with random .local names. This app reports Android interfaces and STUN mappings. It cannot read ICE candidates in another browser or determine which local addresses a web page can see."
+  },
+  {
+    "group": "rtc",
+    "name": "如何判断是否泄露了？",
+    "nameEn": "How can I tell if there is a leak?",
+    "note": "出口不同仅说明 UDP 和 HTTP 路由不同，也可能是预期分流。请核对运营商、地区和代理规则。没有采集到公网地址可能是 UDP 被阻断或浏览器限制，不能据此断言安全。",
+    "noteEn": "Different egress only indicates different UDP and HTTP routes, which may be intentional. Check ISP, region and proxy rules. No public address may mean UDP is blocked or the browser restricted collection; this does not establish safety."
+  },
+  {
+    "group": "rtc",
+    "name": "发现泄露了，怎么修？",
+    "nameEn": "How do I fix a leak?",
+    "note": "检查客户端 UDP 转发、TUN 接管和 IPv6 规则。Firefox 可在 about:config 中关闭 media.peerconnection.enabled；Brave 可禁用非代理 UDP。关闭 WebRTC 会影响视频会议等功能，优先修正代理路由。",
+    "noteEn": "Check UDP forwarding, TUN traffic handling and IPv6 rules in your client. Firefox can disable media.peerconnection.enabled in about:config; Brave can disable non-proxied UDP. Disabling WebRTC affects video conferencing and similar features, so correcting proxy routing is preferable."
+  },
+  {
+    "group": "rtc",
+    "name": "为什么代理模式和 TUN 模式检测结果不同？",
+    "nameEn": "Why do proxy and TUN modes give different results?",
+    "note": "系统代理与虚拟网卡模式接管流量的范围不同。STUN 在某些代理模式下可能完全无法发出，在 TUN 模式下则能真实反映 UDP 路由。请同时检测 DNS，不能将单次 WebRTC 结果视为完整隐私审计。",
+    "noteEn": "System proxy and virtual network adapter modes handle different traffic scopes. STUN may be unable to send traffic in some proxy modes, while TUN mode can expose the actual UDP route. Check DNS as well; a single WebRTC result is not a complete privacy audit."
+  }
+]

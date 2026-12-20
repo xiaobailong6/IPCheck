@@ -5,6 +5,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
@@ -46,44 +50,107 @@ private val scenarioNames=linkedMapOf(
     "domestic" to ("国内日常" to "China"), "communication" to ("邮件与通信" to "Messaging")
 )
 
+internal fun accessStars(samples:List<Pair<Int,Int>>):Int? {
+    if(samples.any {it.first!=0 && it.first !in 200..299}) return null
+    val times=samples.filter {it.first in 200..299}.map {it.second}.filter {it>=0}
+    if(times.size<3) return null
+    return when(median(times) ?: return null) {
+        in 0..150 -> 5
+        in 151..300 -> 4
+        in 301..600 -> 3
+        in 601..1000 -> 2
+        else -> 1
+    }
+}
+
+internal fun accessAverage(ratings:List<Int>,total:Int):Double? =
+    if(ratings.size>=3 && ratings.size*5>=total*3) ratings.average() else null
+
 @Composable fun ScenarioTests() {
     val catalog=catalog("scenarios")
-    var group by rememberSaveable { mutableStateOf("ai") }
-    Choices(scenarioNames.keys.toList(),group,{id->
-        val names=scenarioNames.getValue(id)
-        tr(names.first,names.second)
-    }) {group=it}
-    key(group) {
-        val sites=catalog.filter {it.str("group")==group}
-        val results=remember {mutableStateMapOf<String,Pair<Int,Int>>()}
-        RunControl {
-            results.clear()
-            coroutineScope {
-                sites.forEach { site -> launch {
-                    val url=site.str("url")
-                    val sample=optional {OneIpApi.probe(url)}
-                    ensureActive()
-                    results[url]=sample ?: (0 to 0)
-                } }
+    val groups=remember(catalog) {catalog.groupBy {it.str("group")}}
+    val en=English.current
+    val queue=remember(groups) {
+        (0 until groups.values.maxOf {it.size}).flatMap {i->groups.values.mapNotNull {it.getOrNull(i)}}
+    }
+    var detail by rememberSaveable {mutableStateOf("")}
+    var round by remember {mutableIntStateOf(0)}
+    var running by remember {mutableStateOf(true)}
+    var expired by remember {mutableStateOf(false)}
+    val results=remember(round) {mutableStateMapOf<String,List<Pair<Int,Int>>>()}
+    LaunchedEffect(running,round) {
+        if(!running) return@LaunchedEffect
+        withTimeoutOrNull(20_000L) {
+            repeat(8) {
+                var next=0
+                coroutineScope {
+                    repeat(6) {
+                        launch {
+                            while(next<queue.size) {
+                                ensureActive()
+                                val url=queue[next++].str("url")
+                                val history=results[url].orEmpty()
+                                if(history.lastOrNull()?.first?.let {it>=300}==true ||
+                                    (history.size>=2 && history.takeLast(2).all {it.first==0})) continue
+                                val sample=optional {OneIpApi.probe(url,1500)} ?: (0 to -1)
+                                ensureActive()
+                                results[url]=history+sample
+                            }
+                        }
+                    }
+                }
             }
         }
-        if(results.isNotEmpty()) {
-            LinearProgressIndicator(progress={results.size.toFloat()/sites.size},modifier=Modifier.fillMaxWidth())
-            Note(tr("收到 HTTP 响应仅说明站点可达，无法确认登录、播放或地区授权。","HTTP response time does not verify login, playback or regional access."))
+        running=false
+    }
+    LaunchedEffect(round) {delay(300_000L);expired=true}
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {Note(tr("应用访问评级 · ","Access ratings · ")+results.size+"/"+catalog.size)}
+        Link(if(running) tr("停止检测","Stop") else tr("重新检测","Retest")) {
+            if(running) running=false else {expired=false;round++;running=true}
         }
-        sites.forEach { site ->
-            val result=results[site.str("url")]
-            val value=when {
-                result==null -> "—"
-                result.first==0 -> tr("无响应","No response")
-                else -> "HTTP "+result.first+" · "+result.second+" ms"
+    }
+    if(running) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(expired) Note(tr("样本已过期，请重新检测。","Samples expired. Run the test again."),colors.error)
+    Row {
+        Box(Modifier.weight(.44f)) {Note(tr("场景","Scenario"))}
+        Box(Modifier.weight(.24f)) {Note(tr("覆盖","Rated"))}
+        Box(Modifier.weight(.32f)) {Note(tr("平均评级","Average"))}
+    }
+    groups.forEach { (group,sites)->
+        val labels=scenarioNames.getValue(group)
+        val name=tr(labels.first,labels.second)
+        val stars=if(expired) emptyList() else sites.mapNotNull {accessStars(results[it.str("url")].orEmpty())}
+        val avg=accessAverage(stars,sites.size)
+        HorizontalDivider(color=colors.outlineVariant)
+        Row(Modifier.fillMaxWidth().pressClick {detail=group}.padding(vertical=5.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            Text(name,Modifier.weight(.44f),fontSize=13.sp,lineHeight=17.sp)
+            Text(stars.size.toString()+"/"+sites.size,Modifier.weight(.24f),fontSize=12.sp,color=muted)
+            Box(Modifier.weight(.32f)) {
+                if(avg==null) Note("—   ›") else Badge(String.format(Locale.US,"★ %.1f  ›",avg))
             }
-            Fact(site.localized("name",English.current),value,when {
-                result==null -> muted
-                result.first==0 -> colors.error
-                result.first<400 -> good
-                else -> muted
-            })
+        }
+    }
+    Note(tr("按本机 HTTP 响应耗时评级。至少三个站点且覆盖率达到 60% 才显示平均分。","HTTP latency from this device. Averages require at least 3 sites and 60% coverage."))
+    scenarioNames[detail]?.let {label ->
+        GlassDialog(tr(label.first,label.second),{detail=""}) {
+            Note(tr("每站最多八次，至少三次成功响应才评级。被拒绝、限流或过期的结果不计分。无法确认登录、播放或地区授权。",
+                "Up to eight samples per site. Ratings require three successes. Refusals, rate limits and expired results are excluded. Access to accounts or media is unverified."))
+            var selected by remember {mutableStateOf("")}
+            groups[detail].orEmpty().forEach {site->
+                val url=site.str("url")
+                val samples=results[url].orEmpty()
+                val level=if(expired) null else accessStars(samples)
+                val title=site.localized("name",en)+"  ·  "+(level?.let {"★".repeat(it)} ?: "—")
+                Disclosure(title,selected==url,{selected=if(selected==url) "" else url}) {
+                    val ms=median(samples.map {it.second})
+                    Fact(tr("中位延迟","Median"),ms?.let {"$it ms"} ?: "—")
+                    samples.forEachIndexed {i,(code,time) ->
+                        Fact("#"+(i+1),if(code==0) tr("无响应","No response") else "HTTP $code · $time ms")
+                    }
+                }
+            }
         }
     }
 }

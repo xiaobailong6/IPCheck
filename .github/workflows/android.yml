@@ -13,61 +13,81 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
       - name: Install Android platform
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Check bundled catalogs
-        run: python3 scripts/check_catalog.py
-      - name: Test and build debug APK
-        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: IPCheck-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-      - name: Decode release signing key
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Validate resources and run tests
+        run: |
+          python3 scripts/check_catalog.py
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest
+      - name: Build and verify the signed APK
+        if: env.PUBLISH == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          test -n "$ANDROID_KEYSTORE_BASE64" || { echo 'Missing ANDROID_KEYSTORE_BASE64 secret'; exit 1; }
-          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo 'Missing ANDROID_KEYSTORE_PASSWORD secret'; exit 1; }
-          test -n "$ANDROID_KEY_ALIAS" || { echo 'Missing ANDROID_KEY_ALIAS secret'; exit 1; }
-          test -n "$ANDROID_KEY_PASSWORD" || { echo 'Missing ANDROID_KEY_PASSWORD secret'; exit 1; }
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ipcheck-release.jks"
-      - name: Build signed release APK
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/ipcheck-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
         run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+          for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [[ -n "${!key}" ]] || { echo "::error::Missing secret $key"; exit 1; }
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+          expected_store=8283b03f6c11324a0bd426c999ddf9f8b70fb0f057bfb0e6b9d394d214ae78be
+          echo "$expected_store  $ANDROID_KEYSTORE_PATH" | sha256sum --check --status || {
+            echo '::error::Release keystore differs from the pinned ipcheck-release.jks'
+            exit 1
+          }
+          expected_cert=$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
           gradle --no-daemon --stacktrace :app:assembleRelease
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
-      - name: Upload signed release APK
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v4
-        with:
-          name: IPCheck-release
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
+          apk=app/build/outputs/apk/release/app-release.apk
+          verified=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk")
+          actual_cert=$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' <<< "$verified")
+          [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || {
+            echo '::error::APK certificate mismatch'
+            exit 1
+          }
+          echo "Verified signing certificate SHA-256 $actual_cert"
+          cp "$apk" "$RUNNER_TEMP/IPCheck.apk"
+      - name: Publish APK to GitHub Releases
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            version=$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+            test -n "$version"
+            tag="v$version-r$GITHUB_RUN_NUMBER"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Refusing to overwrite a published APK."
+            exit 1
+          fi
+          gh release create "$tag" "$RUNNER_TEMP/IPCheck.apk" --target "$GITHUB_SHA" \
+            --title "IPCheck $tag" --notes-file RELEASE_NOTES.md

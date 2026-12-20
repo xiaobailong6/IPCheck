@@ -46,3 +46,16 @@ for line in land:
         x, y = map(int, pt.split(","))
         assert -1800 <= x <= 1800 and -900 <= y <= 900
 print("Land polygons", len(land))
+
+# The dialog content and adaptive icon must ship with the app.
+from collections import Counter
+import xml.etree.ElementTree as ET
+
+faq = catalog("faq", 16, "name")
+assert Counter(r["group"] for r in faq) == {"whois": 6, "dns": 4, "rtc": 6}
+fields = catalog("field-help", 12, "name")
+assert all(row.get("note") and row.get("noteEn") for row in faq + fields)
+res = assets.parent / "res"
+assert (res / "drawable-nodpi/ipcheck.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+assert ET.parse(res / "mipmap-anydpi-v26/ic_launcher.xml").getroot().tag == "adaptive-icon"
+assert (res / "drawable/icon_foreground.xml").exists()

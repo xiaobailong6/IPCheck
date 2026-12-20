@@ -61,7 +61,7 @@ object OneIpApi {
                     c.readTimeout=timeout
                     c.instanceFollowRedirects=false
                     c.useCaches=false
-                    c.setRequestProperty("User-Agent","IPCheck/1.1 Android")
+                    c.setRequestProperty("User-Agent","IPCheck/1.2 Android")
                     c.setRequestProperty("Cache-Control","no-cache")
                     action(c)
                 } finally { c.disconnect() }
@@ -146,7 +146,7 @@ object OneIpApi {
         return ip
     }
 
-    suspend fun probe(url:String):Pair<Int,Int> = request(url,4000) { c ->
+    suspend fun probe(url:String,timeout:Int=4000):Pair<Int,Int> = request(url,timeout) { c ->
         val start=System.nanoTime()
         val code=c.responseCode
         check(code in 100..599)

@@ -24,7 +24,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,8 +59,8 @@ enum class Page(val tab: Int, val zh: String, val en: String, val icon: ImageVec
     PRINT(2,"环境指纹","Fingerprint",Icons.Outlined.Fingerprint),
     CHECKS(2,"环境一致性","Consistency",Icons.Outlined.FactCheck),
     PRIVACY(2,"权限与隐私","Permissions",Icons.Outlined.Shield),
-    GPT(3,"ChatGPT 诊断","ChatGPT",Icons.Outlined.AutoAwesome),
-    CLAUDE(3,"Claude 诊断","Claude",Icons.Outlined.Flare),
+    GPT(3,"ChatGPT · Codex 网络检测","ChatGPT · Codex",Icons.Outlined.AutoAwesome),
+    CLAUDE(3,"Claude AI 网络检测","Claude AI",Icons.Outlined.Flare),
     STATUS(4,"服务状态","Service status",Icons.Outlined.MonitorHeart),
     TERMS(0,"使用条款","Terms",Icons.Outlined.Info),
     POLICY(0,"隐私说明","Privacy",Icons.Outlined.PrivacyTip)
@@ -117,7 +119,6 @@ class MainActivity : ComponentActivity() {
     var searching by rememberSaveable { mutableStateOf(false) }
     val route = stack.last()
     val page = Page.valueOf(route.substringBefore('/'))
-    val arg = route.substringAfter('/')
     val go: Navigate = remember { { p, input ->
         val target = p.name + "/" + input
         if (p == Page.HOME) stack = listOf("HOME/")
@@ -125,14 +126,23 @@ class MainActivity : ComponentActivity() {
     } }
     BackHandler(stack.size > 1) { stack = stack.dropLast(1) }
     val uri = LocalUriHandler.current
-    CompositionLocalProvider(Go provides go) {
+    val info=catalog("field-help")
+    val help=remember(info) {info.associateBy {it.str("name")}}
+    CompositionLocalProvider(Go provides go,FieldHelp provides help) {
         Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding().imePadding(), contentAlignment=Alignment.TopCenter) {
-            key(route) {
+            AnimatedContent(targetState=route,transitionSpec={
+                val forward=Page.valueOf(targetState.substringBefore('/')).ordinal>=Page.valueOf(initialState.substringBefore('/')).ordinal
+                val dir=if(forward) 1 else -1
+                (slideInHorizontally(tween(260)) {dir*it/9}+fadeIn(tween(205))) togetherWith
+                    (slideOutHorizontally(tween(180)) {-dir*it/12}+fadeOut(tween(135)))
+            },label="page") { current ->
+                val page=Page.valueOf(current.substringBefore('/'))
+                val arg=current.substringAfter('/')
                 Column(Modifier.widthIn(max=760.dp).fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(start=12.dp,end=12.dp,top=6.dp,bottom=112.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         IconButton(onClick={ go(Page.HOME,"") }) {
-                            Icon(painterResource(R.drawable.ip_mark), "IPCheck", Modifier.size(28.dp), tint=colors.primary)
+                            Image(painterResource(R.drawable.ipcheck),"IPCheck",Modifier.size(30.dp))
                         }
                         Spacer(Modifier.weight(1f))
                         SmallAction(Icons.Outlined.Search, Page.IP.title()) { searching=true }
@@ -140,7 +150,6 @@ class MainActivity : ComponentActivity() {
                             tr("切换 IP 遮罩","Toggle IP masking"),privacy)
                         SmallAction(Icons.Outlined.Translate,"中文 / English",language)
                         SmallAction(if(dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,tr("切换主题","Theme"),theme)
-                        SmallAction(Icons.Outlined.Code,"GitHub") { uri.openUri("https://github.com/xiaobailong6/IPCheck") }
                     }
                     if (page.tab in 1..3) Choices(Page.entries.filter { it.tab==page.tab },page,{it.title()}) { go(it,"") }
                     when(page) {
@@ -156,18 +165,22 @@ class MainActivity : ComponentActivity() {
                         Page.PING -> Ping(arg)
                         Page.ENV, Page.PRINT, Page.CHECKS, Page.PRIVACY -> Device(page)
                         Page.TERMS, Page.POLICY -> Panel(page.title()) {
+                            Note("IPCheck · One IP · AGPL-3.0")
                             if (page==Page.TERMS) Note(tr("仅用于诊断自己的网络。第三方数据可能延迟，信誉分与服务可用性仅供参考。","Use for your network diagnostics. Third-party scores and service data may be delayed."))
-                            else Note(tr("启动时检测网络出口、服务状态和连通性。查询会发送到 One IP、ipbot 或相应站点。DNS、STUN、测速和全球 Ping 使用各页标明的服务。隐藏 IP 仅影响显示。偏好及每个 AI 诊断页最近 20 次出口变更保存在本机，可在对应页清空历史。站点图标取自 DuckDuckGo 或 One IP。","Overview checks egress, availability and status. Requests go to One IP, ipbot or the sites shown. DNS, STUN, speed and ping use the listed providers. Masking affects display only. Preferences and up to 20 exit changes per AI page are stored locally. Clear history on that page. Icons come from DuckDuckGo or One IP."))
-                            Link(tr("查看本应用源码 ↗","App source ↗")) {uri.openUri("https://github.com/xiaobailong6/IPCheck")}
-                            Link("One IP · AGPL-3.0") { uri.openUri("https://github.com/zhihui-hu/one-ip") }
+                            else Note(tr("启动时检测网络出口、服务状态和连通性。查询会发送到 One IP、ipbot 或相应站点。DNS、STUN、测速和全球 Ping 使用各页标明的服务。隐藏 IP 仅影响显示。偏好及每个 AI 诊断页最近 20 次出口变更保存在本机，可在对应页清空历史。IP 和 WHOIS 查询各缓存最近 10 条，可在查询页清空。地图服务会收到所在区域的图块请求。站点图标取自 DuckDuckGo 或 One IP。","Overview checks egress, availability and status. Requests go to One IP, ipbot or the sites shown. DNS, STUN, speed and ping use the listed providers. Masking affects display only. Preferences and up to 20 exit changes per AI page are stored locally. Clear history on that page. Up to ten IP and WHOIS lookups each can be cleared in the app. Map providers receive tile requests for the region. Icons come from DuckDuckGo or One IP."))
                         }
+                    }
+                    when(page) {
+                        Page.DNS -> Faq("dns")
+                        Page.RTC,Page.PRIVACY -> Faq("rtc")
+                        Page.WHOIS -> Faq("whois")
+                        else -> Unit
                     }
                     Directory()
                     Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
                         Note("IPCheck  ·  ")
                         Link(tr("文档","Guide")) { uri.openUri("https://huzhihui.com/blog/one-ip-guide") }
                         listOf(Page.TERMS,Page.POLICY).forEach { p -> Link(p.title()) { go(p,"") } }
-                        Link("GitHub") { uri.openUri("https://github.com/zhihui-hu/one-ip") }
                     }
                 }
             }
@@ -182,19 +195,22 @@ class MainActivity : ComponentActivity() {
                 .border(1.dp,Color.White.copy(if(dark) .18f else .9f),shape).padding(4.dp)) {
                 nav.forEachIndexed { i,p ->
                     val active = i==page.tab
-                    val tint = if(active) colors.primary else muted
+                    val tint by animateColorAsState(if(active) colors.primary else muted,label="tab color")
+                    val interaction=remember {androidx.compose.foundation.interaction.MutableInteractionSource()}
+                    val tabScale by animateFloatAsState(if(active) 1.09f else 1f,spring(.68f,480f),label="tab icon")
                     val bg by animateColorAsState(if(active) colors.primary.copy(.12f) else Color.Transparent,label="tab")
-                    Column(Modifier.weight(1f).clip(shape).background(bg).selectable(active,role=Role.Tab,
+                    Column(Modifier.weight(1f).pressFeedback(interaction).clip(shape).background(bg).selectable(active,interactionSource=interaction,indication=LocalIndication.current,role=Role.Tab,
                         onClick={ stack=if (i==0) listOf("HOME/") else listOf("HOME/",p.name+"/") }).padding(vertical=6.dp),
                         horizontalAlignment=Alignment.CenterHorizontally) {
-                        Icon(tabIcons[i],labels[i],Modifier.size(22.dp),tint)
+                        Icon(tabIcons[i],null,Modifier.size(22.dp).graphicsLayer {scaleX=tabScale;scaleY=tabScale},tint)
                         Text(labels[i],fontSize=11.sp,lineHeight=16.sp,color=tint,maxLines=1)
                     }
                 }
             }
         }
-        if (searching) AlertDialog(onDismissRequest={searching=false},confirmButton={},title={Text(Page.IP.title())},
-            text={ Search("",tr("输入 IPv4 或 IPv6","IPv4 or IPv6")) { searching=false; go(Page.IP,it) } })
+        if(searching) GlassDialog(Page.IP.title(),{searching=false}) {
+            Search("",tr("输入 IPv4 或 IPv6","IPv4 or IPv6")) { searching=false; go(Page.IP,it) }
+        }
     }
 }
 
@@ -205,7 +221,7 @@ class MainActivity : ComponentActivity() {
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 pair.forEach { p ->
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(colors.surfaceVariant)
-                        .clickable { go(p,"") }.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                        .pressClick { go(p,"") }.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
                         Icon(p.icon,null,Modifier.size(18.dp),colors.primary)
                         Text(p.title(),Modifier.padding(start=7.dp),fontSize=12.sp,lineHeight=17.sp)
                     }
@@ -218,11 +234,14 @@ class MainActivity : ComponentActivity() {
 @Composable fun SmallAction(icon: ImageVector,label:String, action:()->Unit) {
     IconButton(onClick=action,modifier=Modifier.size(40.dp)) { Icon(icon,label,Modifier.size(19.dp),muted) }
 }
-@Composable fun Panel(title:String="", action: (@Composable ()->Unit)?=null, body:@Composable ColumnScope.()->Unit) {
+@Composable fun Panel(title:String="", action: (@Composable ()->Unit)?=null, help:String?=null, body:@Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxWidth().background(colors.surface,RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(7.dp)) {
         if(title.isNotBlank()) Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(masked(title),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=14.sp,lineHeight=20.sp)
+            Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
+                Text(masked(title),Modifier.weight(1f,fill=false),fontWeight=FontWeight.SemiBold,fontSize=14.sp,lineHeight=20.sp)
+                if(help!=null) HelpIcon(title,help)
+            }
             action?.invoke()
         }
         body()
@@ -232,13 +251,17 @@ class MainActivity : ComponentActivity() {
     Text(masked(value),fontSize=12.sp,lineHeight=18.sp,color=tint)
 }
 @Composable fun Link(value:String,click:()->Unit) {
-    Text(masked(value),Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick=click).padding(horizontal=6.dp,vertical=7.dp),
+    Text(masked(value),Modifier.clip(RoundedCornerShape(6.dp)).pressClick(click).padding(horizontal=6.dp,vertical=7.dp),
         color=colors.primary,fontSize=12.sp,lineHeight=17.sp,fontWeight=FontWeight.Medium)
 }
 @Composable fun Fact(name:String,value:String,tint:Color=colors.onSurface) {
     if(value.isBlank() || value=="null") return
     Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text(masked(name), Modifier.weight(.42f),fontSize=13.sp,lineHeight=18.sp,color=muted)
+        Row(Modifier.weight(.42f),verticalAlignment=Alignment.CenterVertically) {
+            Text(masked(name), Modifier.weight(1f,fill=false),fontSize=13.sp,lineHeight=18.sp,color=muted)
+            val explanation=fieldExplanation(name)
+            if(explanation!=null) HelpIcon(name,explanation)
+        }
         Text(masked(value),Modifier.weight(.58f),fontSize=13.sp,lineHeight=18.sp,color=tint,
             textAlign=TextAlign.End,fontWeight=FontWeight.Medium)
     }

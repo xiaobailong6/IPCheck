@@ -19,6 +19,8 @@ import org.json.JSONObject
 import org.json.JSONArray
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -29,10 +31,61 @@ import androidx.compose.ui.text.AnnotatedString
     var run by remember { mutableIntStateOf(0) }
     val go=Go.current
     val clipboard=LocalClipboardManager.current
-    Panel(if(whois) Page.WHOIS.title() else Page.IP.title()) {
-        Search(initial,if(whois) tr("域名、IP 或 AS 编号","Domain, IP or ASN") else "IPv4 / IPv6") { query=it; run++ }
+    val prefs=LocalContext.current.getSharedPreferences("lookup",android.content.Context.MODE_PRIVATE)
+    val bucket=if(whois) "whois" else "ip"
+    var history by remember(bucket) {
+        mutableStateOf(runCatching {JSONArray(prefs.getString(bucket,"[]") ?: "[]").rows()}.getOrDefault(emptyList()))
+    }
+    var force by remember {mutableStateOf(false)}
+    var isShowing by rememberSaveable {mutableStateOf(whois || initial.isBlank())}
+    fun select(value:String,refresh:Boolean=false) {
+        force=refresh || value.equals(query,true)
+        query=value
+        run++
+        if(!whois) isShowing=false
+    }
+    val cached=history.firstOrNull {it.str("query").equals(query,true)}
+    suspend fun lookup(q:String):JSONObject {
+        if(!force && cached!=null) return cached.getJSONObject("data")
+        val data=if(whois) OneIpApi.whois(q).getJSONObject("data") else OneIpApi.profile(q)
+        currentCoroutineContext().ensureActive()
+        val entry=JSONObject().put("query",q).put("time",System.currentTimeMillis()).put("data",data)
+        val next=(listOf(entry)+history.filterNot {it.str("query").equals(q,true)}).take(10)
+        val raw=withContext(Dispatchers.Default) {JSONArray(next).toString()}
+        history=next
+        prefs.edit().putString(bucket,raw).apply()
+        force=false
+        return data
+    }
+    Panel(if(whois) tr("WHOIS 查询","WHOIS lookup") else Page.IP.title(),{
+        if(!whois) Link(if(isShowing) tr("收起","Hide") else tr("搜索","Search")) {isShowing=!isShowing}
+    },help=if(whois) tr("输入域名、IP 地址或 AS 编号，从注册机构获取公开登记数据。","Look up public registration data for domains, IPs and AS numbers.")
+        else tr("查询地址的地理位置、网络归属、信誉和路由。历史结果可手动更新。","View location, ownership, reputation and routing. Refresh saved results manually.")) {
+        androidx.compose.animation.AnimatedVisibility(visible=isShowing) {
+            Search(query,if(whois) tr("域名、IP 或 AS 编号","Domain, IP or ASN") else "IPv4 / IPv6") {select(it,true)}
+        }
+        val options=when {
+            history.isNotEmpty()->history.map {it.str("query")}.take(if(whois) 10 else 6)
+            whois->listOf("qq.com","1.1.1.1","AS15169")
+            else->listOf("1.1.1.1","8.8.8.8","223.5.5.5")
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+            Note(if(history.isEmpty()) tr("推荐查询","Suggestions") else tr("最近查询","Recent"))
+            options.forEach {value-> Link(value) {select(value)} }
+            if(history.isNotEmpty()) Link(tr("清空历史","Clear")) {
+                prefs.edit().remove(bucket).apply()
+                history=emptyList()
+            }
+        }
+        if(cached!=null && !force) {
+            val date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {Note(tr("已保存 · ","Saved · ")+date.format(java.util.Date(cached.optLong("time"))))}
+                Refresh {select(query,true)}
+            }
+        }
         if(!whois && query.isEmpty()) Load(Unit,{OneIpApi.api("/me").str("ip")}) { ip ->
-            Link(tr("查询当前 IP","Check current IP")+"  "+masked(ip)) {query=ip}
+            Link(tr("查询当前 IP","Check current IP")+"  "+masked(ip)) {select(ip)}
         }
         if(query.isNotBlank()) {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -45,10 +98,22 @@ import androidx.compose.ui.text.AnnotatedString
     if(query.isBlank()) return
     key(query,run) {
         when {
-            whois -> Load(query,{OneIpApi.whois(query).getJSONObject("data")}) { Registration(it) }
+            whois -> Load(query,{lookup(query)}) { data ->
+                Registration(data)
+                var expanded by remember {mutableStateOf(false)}
+                Panel {
+                    Disclosure(tr("查看原始 RDAP 数据","Raw RDAP data"),expanded,{expanded=!expanded}) {
+                        val raw=remember(data) {data.toString(2)}
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(masked(raw),fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,
+                                fontSize=12.sp,lineHeight=19.sp)
+                        }
+                    }
+                }
+            }
             !validIp(query) -> Note(tr("请输入有效的 IPv4 或 IPv6 地址","Enter a valid IPv4 or IPv6 address"),colors.error)
             else -> {
-                Load(query,{OneIpApi.profile(query)}) { Profile(query,it) }
+                Load(query,{lookup(query)}) { Profile(query,it) }
                 Load(query,{OneIpApi.sources(query)}) { result ->
                     Panel(tr("多源定位","Location sources")) {
                         val sources=result.rows("sources").filter { sameIp(it.str("ip"),query) }
@@ -117,6 +182,11 @@ import androidx.compose.ui.text.AnnotatedString
             else->tr("未评级 · 请核对标记与数据完整性","Unrated · check flags and missing fields")
         })
         if(score!=null) {
+            val label=tr("IP 信誉分","IP score")
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Note(label)
+                fieldExplanation(label)?.let { HelpIcon(label,it) }
+            }
             LinearProgressIndicator(progress={score.coerceIn(0,100)/100f},modifier=Modifier.fillMaxWidth(),color=if(score>=75) good else colors.primary)
             Note(tr("信誉分 · 0–44 低，45–74 一般，75–89 良好，90–100 高","Score · 0–44 low, 45–74 fair, 75–89 good, 90–100 high"))
         }
@@ -125,13 +195,14 @@ import androidx.compose.ui.text.AnnotatedString
         val lat=if(primary) info.optDouble("latitude") else alternate?.optDouble("lat") ?: Double.NaN
         val lon=if(primary) info.optDouble("longitude") else alternate?.optDouble("lon") ?: Double.NaN
         if(!Hidden.current && lat in -90.0..90.0 && lon in -180.0..180.0) {
-            WorldMap(lat,lon)
+            LocationTiles(Coordinates(lat,lon),false,Modifier.fillMaxWidth().height(205.dp))
             Fact(tr("经纬度","Coordinates"),"$lon, $lat")
         }
         Fact(tr("注册地","Registered"),info.str("registered_country_code"))
         Fact(tr("时区","Time zone"),info.str("timezone"))
         Fact(tr("组织","Organization"),info.str("asOrganization","company_name"))
-        Fact("ASN",info.joinFields("asn","asn_kind"))
+        Fact("ASN",info.str("asn"))
+        Fact(tr("ASN 类型","ASN type"),info.str("asn_kind"))
         Fact(tr("数据中心","Datacenter"),info.str("datacenter_name"))
         Fact(tr("ASN 下 IPv4 地址数","IPv4 addresses in ASN"),info.str("asn_ipv4_count"))
         Fact("CIDR",info.str("cidr"))
@@ -170,7 +241,8 @@ import androidx.compose.ui.text.AnnotatedString
     }
 }
 
-@Composable private fun WorldMap(lat:Double,lon:Double) {
+@Composable fun WorldMap(lat:Double,lon:Double,compact:Boolean=false,
+    points:Map<String,Coordinates> = emptyMap(),onSelect:(String)->Unit={}) {
     val ctx=LocalContext.current
     val land=remember {
         ctx.assets.open("land.txt").bufferedReader().useLines { lines ->
@@ -187,13 +259,25 @@ import androidx.compose.ui.text.AnnotatedString
         }
     }
     val tint=colors.primary
-    Canvas(Modifier.fillMaxWidth().aspectRatio(2f).background(colors.surfaceVariant,RoundedCornerShape(9.dp))) {
-        scale(size.width/360f,size.height/180f,pivot=Offset.Zero) { drawPath(land,tint.copy(.24f)) }
-        val p=Offset((lon.toFloat()+180f)*size.width/360f,(90f-lat.toFloat())*size.height/180f)
-        drawCircle(tint.copy(.23f),10.dp.toPx(),p)
-        drawCircle(tint,4.dp.toPx(),p)
+    val markers=if(points.isEmpty() && lat.isFinite() && lon.isFinite()) mapOf("" to Coordinates(lat,lon)) else points
+    fun xy(c:Coordinates,w:Float,h:Float)=Offset((c.lon.toFloat()+180f)*w/360f,(90f-c.lat.toFloat())*h/180f)
+    val taps=if(points.isEmpty()) Modifier else Modifier.pointerInput(points) {
+        detectTapGestures { touch ->
+            fun distance(c:Coordinates)=(xy(c,size.width.toFloat(),size.height.toFloat())-touch).getDistance()
+            points.minByOrNull {distance(it.value)}?.takeIf {distance(it.value)<24.dp.toPx()}?.let {onSelect(it.key)}
+        }
     }
-    Note("Natural Earth · 1:110m")
+    Canvas((if(compact) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(2f))
+        .then(taps).background(colors.surfaceVariant,RoundedCornerShape(9.dp))) {
+        scale(size.width/360f,size.height/180f,pivot=Offset.Zero) { drawPath(land,tint.copy(.24f)) }
+        markers.values.forEach { c ->
+            val p=xy(c,size.width,size.height)
+            drawCircle(tint.copy(.23f),10.dp.toPx(),p)
+            drawCircle(Color.White,6.dp.toPx(),p)
+            drawCircle(tint,4.dp.toPx(),p)
+        }
+    }
+    if(!compact) Note("Natural Earth · 1:110m")
 }
 
 @Composable private fun RouteDiagram(topology:JSONObject) {
