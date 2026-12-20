@@ -1,190 +1,166 @@
 package com.linshipro.ipcheck
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.UUID
+import java.net.InetAddress
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
-private const val API_ROOT = "https://ip.huzhihui.com/api"
+fun JSONObject.str(vararg keys:String):String = keys.firstNotNullOfOrNull {
+    if(isNull(it)) null else optString(it).trim().takeIf(String::isNotEmpty)
+}.orEmpty()
+fun JSONObject.joinFields(vararg keys:String) = keys.map { str(it) }.filter(String::isNotBlank).distinct().joinToString(" · ")
+fun JSONArray.rows() = (0 until length()).mapNotNull { optJSONObject(it) }
+fun JSONObject.rows(key:String) = optJSONArray(key)?.rows().orEmpty()
+fun JSONObject.items(key:String):String = optJSONArray(key)?.let { a ->
+    (0 until a.length()).joinToString(" · ") { a.optString(it) }
+}.orEmpty()
 
- data class IpInfo(
-    val ip: String,
-    val country: String = "",
-    val region: String = "",
-    val city: String = "",
-    val isp: String = "",
-    val asn: String = "",
-    val organization: String = "",
-    val score: String = "",
-    val network: String = "",
-    val flags: List<String> = emptyList()
-)
-
-data class NativeServiceStatus(val name: String, val indicator: String, val description: String, val fetchedAt: String, val incidents: List<String>)
-data class PingNodeInfo(val id: String, val city: String, val country: String, val probes: Int)
-data class SpeedTestInfo(val latencyMs: Int, val downloadMbps: Double, val uploadMbps: Double)
+private val v4=Regex("""(?:\d{1,3}\.){3}\d{1,3}""")
+private val v6=Regex("""[0-9a-fA-F:.]+""")
+fun validIp(s:String):Boolean {
+    if(v4.matches(s)) return s.split('.').all { it.toInt() in 0..255 }
+    return s.count { it==':' }>=2 && v6.matches(s) && runCatching { InetAddress.getByName(s) }.isSuccess
+}
+fun sameIp(a:String,b:String) = validIp(a) && validIp(b) && InetAddress.getByName(a)==InetAddress.getByName(b)
+private val possibleIp = Regex("""(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}\.){3}\d{1,3}|(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}""")
+fun obscure(text:String):String {
+    val decoded=text.replace("%3A",":",ignoreCase=true)
+    return possibleIp.replace(decoded) { if(validIp(it.value)) "••••••" else it.value }
+}
+fun median(ms:List<Int>):Int? {
+    val ok=ms.filter { it>=0 }.sorted()
+    if(ok.isEmpty()) return null
+    return ((ok[(ok.size-1)/2]+ok[ok.size/2])/2.0).roundToInt()
+}
+suspend fun <T> optional(block:suspend ()->T):T? = try { block() } catch(e:Exception) {
+    currentCoroutineContext().ensureActive()
+    null
+}
+private val slots=Semaphore(6)
+private const val API="https://ip.huzhihui.com/api"
+private const val NETEASE="https://necaptcha.nosdn.127.net/ab7f4275c1744aa28e0a8f3a1c58c532.png"
+private const val BYTE="https://perfops.byte-test.com/500b-bench.jpg"
+private fun encode(s:String)=URLEncoder.encode(s,"UTF-8")
 
 object OneIpApi {
-    suspend fun currentIp(): IpInfo = withContext(Dispatchers.IO) {
-        get("/me").toIpInfo()
+    suspend fun <T> request(url:String, timeout:Int=6000, action:(HttpURLConnection)->T):T =
+        slots.withPermit {
+            withContext(Dispatchers.IO) {
+                require(url.startsWith("https://"))
+                val c=URL(url).openConnection() as HttpURLConnection
+                try {
+                    c.connectTimeout=timeout
+                    c.readTimeout=timeout
+                    c.instanceFollowRedirects=false
+                    c.useCaches=false
+                    c.setRequestProperty("User-Agent","IPCheck/1.1 Android")
+                    c.setRequestProperty("Cache-Control","no-cache")
+                    action(c)
+                } finally { c.disconnect() }
+            }
+        }
+
+    suspend fun text(url:String, post:JSONObject?=null, limit:Int=2_000_000):String =
+        request(url,if(url.startsWith(API)) 13000 else 6500) { c ->
+            if(post!=null) {
+                c.requestMethod="POST"
+                c.doOutput=true
+                c.setRequestProperty("Content-Type","application/json")
+                c.outputStream.use { it.write(post.toString().toByteArray()) }
+            }
+            val code=c.responseCode
+            if(code !in 200..299) {
+                val raw=c.errorStream?.bufferedReader()?.use {
+                    val buffer=CharArray(2048)
+                    String(buffer,0,it.read(buffer).coerceAtLeast(0))
+                }
+                val msg=runCatching {
+                    val body=JSONObject(raw.orEmpty())
+                    body.optJSONObject("error")?.str("message") ?: body.opt("error") as? String
+                }.getOrNull()
+                throw IOException("HTTP $code "+msg.orEmpty().take(100))
+            }
+            c.inputStream.use { stream ->
+                val bytes=ByteArrayOutputStream()
+                val buf=ByteArray(8192)
+                while(true) {
+                    val read=stream.read(buf)
+                    if(read<0) break
+                    if(bytes.size()+read>limit) throw IOException("Response too large")
+                    bytes.write(buf,0,read)
+                }
+                bytes.toString("UTF-8")
+            }
+        }
+
+    suspend fun api(path:String):JSONObject {
+        val raw=text(API+path)
+        return try { JSONObject(raw) } catch(_:Exception) { throw IOException("Invalid API response") }
+    }
+    suspend fun profile(ip:String)=api("/ip/profile/"+encode(ip)).also { check(sameIp(it.str("ip"),ip)) }
+    suspend fun geo(ip:String)=api("/geoip/"+encode(ip)).also {check(sameIp(it.str("ip"),ip))}
+    suspend fun network(ip:String)=api("/ip/network/"+encode(ip))
+    suspend fun sources(ip:String)=api("/ip/lookup/"+encode(ip))
+    suspend fun whois(query:String)=api("/whois/lookup/"+encode(query))
+    suspend fun status(id:String)=api("/status/"+encode(id)).also { check(it.has("status")) }
+    suspend fun nodes()=JSONArray(text("$API/ping/nodes",limit=8_000_000)).rows()
+    suspend fun trace(domain:String):Map<String,String> = text("https://$domain/cdn-cgi/trace",limit=32000)
+        .lineSequence().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=').trim() }
+        .also { require(validIp(it["ip"].orEmpty())) }
+
+    private suspend fun header(url:String)=request(url,3500) { c ->
+        c.requestMethod="HEAD"
+        check(c.responseCode in 200..299)
+        listOf("cdn-user-ip","x-request-ip","x-response-cinfo").mapNotNull { c.getHeaderField(it)?.trim() }.first(::validIp)
+    }
+    suspend fun domestic():String = optional { header(NETEASE).also { check(':' !in it) } }
+        ?: header(BYTE).also { check(':' !in it) }
+    suspend fun echo(ipv6:Boolean=false):String {
+        for(host in if(ipv6) listOf("api") else listOf("api4","api")) {
+            val ip=optional { JSONObject(text("https://$host.ipbot.net/api/me")).str("ip") }.orEmpty()
+            if(validIp(ip) && (':' in ip)==ipv6) return ip
+        }
+        throw IOException(if(ipv6) "IPv6 —" else "IPv4 —")
+    }
+    fun siteUrl(row:JSONObject):String = row.str("domain").takeIf {it.isNotBlank()}?.let { "https://$it/" }
+        ?: row.str("url").ifBlank { NETEASE }
+    suspend fun egress(row:JSONObject):String {
+        val url=row.str("url")
+        val ip=when(row.str("method")) {
+            "cftrace" -> trace(row.str("domain"))["ip"].orEmpty()
+            "ip-json" -> JSONObject(text(url)).str("ip")
+            "ip-text" -> Regex("""(?i)IP(?:地址)?[^\d]{0,30}((?:\d{1,3}\.){3}\d{1,3})""")
+                .find(text(url).replace(Regex("<[^>]*>")," "))?.groupValues?.get(1).orEmpty()
+            "unsupported" -> ""
+            else -> header(url.ifBlank { NETEASE })
+        }
+        require(validIp(ip))
+        return ip
     }
 
-    suspend fun lookupIp(rawAddress: String): IpInfo = withContext(Dispatchers.IO) {
-        get("/ip/profile/${encode(rawAddress.trim())}").toIpInfo()
+    suspend fun probe(url:String):Pair<Int,Int> = request(url,4000) { c ->
+        val start=System.nanoTime()
+        val code=c.responseCode
+        check(code in 100..599)
+        code to ((System.nanoTime()-start)/1_000_000).toInt()
     }
-
-    suspend fun lookupGeo(rawAddress: String): IpInfo = withContext(Dispatchers.IO) {
-        get("/geoip/${encode(rawAddress.trim())}").toIpInfo()
-    }
-
-    suspend fun lookupWhois(query: String): JSONObject = withContext(Dispatchers.IO) {
-        get("/whois/lookup/${encode(query.trim())}")
-    }
-
-    suspend fun serviceStatus(id: String, name: String): NativeServiceStatus = withContext(Dispatchers.IO) {
-        val data = get("/status/$id")
-        val status = data.optJSONObject("status") ?: JSONObject()
-        val incidents = mutableListOf<String>()
-        data.optJSONArray("incidents").asObjects().forEach { incidents += it.optString("name") + " · " + it.optString("status") }
-        NativeServiceStatus(name, status.optString("indicator", "unknown"), status.optString("description", ""), data.optString("fetchedAt"), incidents)
-    }
-
-    suspend fun pingNodes(): List<PingNodeInfo> = withContext(Dispatchers.IO) {
-        getArray("/ping/nodes").asObjects().map {
-            PingNodeInfo(it.optString("id"), it.optString("city", it.optString("name")), it.optString("cc"), it.optInt("probes"))
+    suspend fun sample(url:String, update:(List<Int>)->Unit) {
+        val samples=mutableListOf<Int>()
+        repeat(8) {
+            val ms=optional { probe(url).second } ?: -1
+            currentCoroutineContext().ensureActive()
+            samples.add(ms)
+            update(samples.toList())
+            if(samples.takeLast(2)==listOf(-1,-1)) return
+            delay(200)
         }
     }
-
-    suspend fun runGlobalPing(host: String): String = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("host", host.trim()).put("protocol", "icmp").toString()
-        val error = runCatching { post("/ping/start", body) }.exceptionOrNull()
-        if (error != null) throw IllegalStateException("原站全球 Ping 需要 Turnstile 人机验证，当前原生页面尚未接入验证组件。测点查询可用，测量请求未能启动。", error)
-        error?.message ?: ""
-    }
-
-    suspend fun tlsFingerprint(): JSONObject = withContext(Dispatchers.IO) {
-        get("/browser/tls-fingerprint")
-    }
-
-    suspend fun probeSite(url: String): Int = withContext(Dispatchers.IO) {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 5_000
-        connection.readTimeout = 5_000
-        connection.requestMethod = "HEAD"
-        connection.instanceFollowRedirects = true
-        val start = System.nanoTime()
-        try {
-            connection.responseCode
-            ((System.nanoTime() - start) / 1_000_000).toInt()
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    suspend fun speedTest(): SpeedTestInfo = withContext(Dispatchers.IO) {
-        val root = "https://speed.cloudflare.com"
-        val latencySamples = (1..3).map {
-            val url = URL("$root/__down?bytes=0&r=${UUID.randomUUID()}")
-            val connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
-            val start = System.nanoTime()
-            try { connection.inputStream.use { it.readBytes() }; (System.nanoTime() - start) / 1_000_000.0 } finally { connection.disconnect() }
-        }.sorted()
-        val downloadBytes = 8_000_000
-        val downloadConnection = URL("$root/__down?bytes=$downloadBytes&r=${UUID.randomUUID()}").openConnection() as HttpURLConnection
-        downloadConnection.connectTimeout = 8_000
-        downloadConnection.readTimeout = 20_000
-        val downloadStart = System.nanoTime()
-        val received = try { downloadConnection.inputStream.use { it.readBytes().size } } finally { downloadConnection.disconnect() }
-        val downloadSeconds = (System.nanoTime() - downloadStart) / 1_000_000_000.0
-        val uploadPayload = ByteArray(2_000_000)
-        java.security.SecureRandom().nextBytes(uploadPayload)
-        val uploadConnection = URL("$root/__up?r=${UUID.randomUUID()}").openConnection() as HttpURLConnection
-        uploadConnection.connectTimeout = 8_000
-        uploadConnection.readTimeout = 20_000
-        uploadConnection.requestMethod = "POST"
-        uploadConnection.doOutput = true
-        uploadConnection.setFixedLengthStreamingMode(uploadPayload.size)
-        val uploadStart = System.nanoTime()
-        try {
-            uploadConnection.outputStream.use { it.write(uploadPayload) }
-            uploadConnection.inputStream.use { it.readBytes() }
-        } finally { uploadConnection.disconnect() }
-        val uploadSeconds = (System.nanoTime() - uploadStart) / 1_000_000_000.0
-        SpeedTestInfo(latencySamples[1].roundToInt(), received * 8.0 / downloadSeconds / 1_000_000, uploadPayload.size * 8.0 / uploadSeconds / 1_000_000)
-    }
-
-    private fun get(path: String): JSONObject = requestJson(URL(API_ROOT + path), null)
-    private fun post(path: String, body: String): JSONObject = requestJson(URL(API_ROOT + path), body)
-
-    private fun getArray(path: String): JSONArray {
-        val connection = URL(API_ROOT + path).openConnection() as HttpURLConnection
-        connection.connectTimeout = 12_000
-        connection.readTimeout = 12_000
-        return try {
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream.bufferedReader().use { it.readText() }
-            if (status !in 200..299) throw IllegalStateException(JSONObject(text).optString("error", "HTTP $status"))
-            JSONArray(text)
-        } finally { connection.disconnect() }
-    }
-
-    private fun requestJson(url: URL, body: String?): JSONObject {
-        val connection = url.openConnection() as HttpURLConnection
-        connection.connectTimeout = 12_000
-        connection.readTimeout = 12_000
-        connection.setRequestProperty("Accept", "application/json")
-        connection.setRequestProperty("Cache-Control", "no-cache")
-        if (body != null) {
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.outputStream.bufferedWriter().use { it.write(body) }
-        }
-        return try {
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val response = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
-            if (status !in 200..299) throw IllegalStateException(response.optString("error", "HTTP $status"))
-            response
-        } finally { connection.disconnect() }
-    }
-
-    private fun JSONObject.toIpInfo(): IpInfo {
-        val flags = mutableListOf<String>()
-        if (optBoolean("is_vpn")) flags += "VPN"
-        if (optBoolean("is_proxy")) flags += "代理"
-        if (optBoolean("is_tor")) flags += "Tor"
-        if (optBoolean("is_datacenter")) flags += "数据中心"
-        if (optBoolean("is_abuser")) flags += "滥用风险"
-        val risk = optJSONObject("risk")
-        if (risk?.optBoolean("vpn") == true) flags += "VPN"
-        if (risk?.optBoolean("proxy") == true) flags += "代理"
-        val asnValue = opt("asn")?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
-        return IpInfo(
-            ip = optString("ip"),
-            country = optString("country", optString("country_name")),
-            region = optString("region"),
-            city = optString("city"),
-            isp = optString("isp", optString("org")),
-            asn = asnValue,
-            organization = optString("asOrganization", optString("organization", optString("company_name"))),
-            score = opt("trust_score")?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty(),
-            network = optString("cidr", optString("range")),
-            flags = flags.distinct()
-        )
-    }
-
-    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
-    private fun JSONArray?.asObjects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 }
-
-
