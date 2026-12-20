@@ -6,6 +6,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +84,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        val memory = ViewModelProvider(this)[SessionMemory::class.java]
         setContent {
             val systemDark = isSystemInDarkTheme()
             var dark by remember { mutableStateOf(prefs.getBoolean("dark", systemDark)) }
@@ -105,7 +108,7 @@ class MainActivity : ComponentActivity() {
             )
             MaterialTheme(colorScheme=palette) {
                 CompositionLocalProvider(English provides en, Hidden provides hide, LocalContentColor provides palette.onSurface) {
-                    Shell(dark, { dark=!dark; prefs.edit().putBoolean("dark",dark).apply() },
+                    Shell(memory, dark, { dark=!dark; prefs.edit().putBoolean("dark",dark).apply() },
                         { en=!en; prefs.edit().putBoolean("en",en).apply() },
                         { hide=!hide; prefs.edit().putBoolean("hide",hide).apply() })
                 }
@@ -114,10 +117,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun Shell(dark: Boolean, theme: ()->Unit, language: ()->Unit, privacy: ()->Unit) {
+@Composable private fun Shell(memory: SessionMemory, dark: Boolean, theme: ()->Unit, language: ()->Unit, privacy: ()->Unit) {
     var stack by rememberSaveable { mutableStateOf(listOf("HOME/")) }
+    val savedPages = rememberSaveableStateHolder()
+    var visited by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val route = stack.last()
+    LaunchedEffect(route) {
+        val retained = retainedPageRoutes(visited, route)
+        visited.filterNot { it in retained }.forEach { savedPages.removeState(it) }
+        visited = retained
+    }
     val page = Page.valueOf(route.substringBefore('/'))
     val go: Navigate = remember { { p, input ->
         val target = p.name + "/" + input
@@ -136,6 +146,9 @@ class MainActivity : ComponentActivity() {
                 (slideInHorizontally(tween(260)) {dir*it/9}+fadeIn(tween(205))) togetherWith
                     (slideOutHorizontally(tween(180)) {-dir*it/12}+fadeOut(tween(135)))
             },label="page") { current ->
+                savedPages.SaveableStateProvider(current) {
+                val session = remember(memory, current) { memory.page(current) }
+                CompositionLocalProvider(Session provides session, DeviceSession provides memory.device) {
                 val page=Page.valueOf(current.substringBefore('/'))
                 val arg=current.substringAfter('/')
                 Column(Modifier.widthIn(max=760.dp).fillMaxSize().verticalScroll(rememberScrollState())
@@ -182,6 +195,8 @@ class MainActivity : ComponentActivity() {
                         Link(tr("文档","Guide")) { uri.openUri("https://huzhihui.com/blog/one-ip-guide") }
                         listOf(Page.TERMS,Page.POLICY).forEach { p -> Link(p.title()) { go(p,"") } }
                     }
+                }
+                }
                 }
             }
             val nav = listOf(Page.HOME,Page.SITES,Page.ENV,Page.GPT,Page.STATUS)
@@ -302,11 +317,22 @@ class MainActivity : ComponentActivity() {
 }
 @Composable fun Refresh(onClick:()->Unit) = Link(tr("重新检测","Refresh"),onClick)
 
-@Composable fun <T:Any> Load(id:Any, fetch:suspend ()->T, errorLabel:String="", render:@Composable (T)->Unit) {
-    var retry by remember { mutableIntStateOf(0) }
-    var result by remember(id,retry) { mutableStateOf<T?>(null) }
-    var failed by remember(id,retry) { mutableStateOf<String?>(null) }
-    LaunchedEffect(id,retry) {
+@Composable fun Pending(label:String=tr("加载中","Loading")) {
+    // A fixed-height, static placeholder avoids dozens of competing indeterminate animations.
+    Row(Modifier.heightIn(min=24.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(4.dp).background(muted.copy(.35f),RoundedCornerShape(50)))
+        Note(label)
+    }
+}
+
+@Composable fun <T:Any> Load(id:String, fetch:suspend ()->T, errorLabel:String="",
+    pending:@Composable ()->Unit={Pending()}, render:@Composable (T)->Unit) {
+    var retry by rememberSession("retry:$id") { mutableIntStateOf(0) }
+    SessionGroup("load:$id",retry) {
+    var result by rememberSession("result") { mutableStateOf<T?>(null) }
+    var failed by rememberSession("error") { mutableStateOf<String?>(null) }
+    SessionEffect("fetch") {
         try { val value=fetch(); ensureActive(); result=value }
         catch(e:Exception) { ensureActive(); failed=e.message ?: "Error" }
     }
@@ -315,5 +341,6 @@ class MainActivity : ComponentActivity() {
     else if(failed!=null) Row(verticalAlignment=Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { Note(errorLabel+failed.orEmpty().take(160),colors.error) }
         Refresh { retry++ }
-    } else LinearProgressIndicator(modifier=Modifier.fillMaxWidth().height(2.dp))
+    } else pending()
+    }
 }

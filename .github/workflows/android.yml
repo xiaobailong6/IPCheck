@@ -33,10 +33,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Validate resources and run tests
+      - name: Validate resources, run tests and build debug APK
         run: |
           python3 scripts/check_catalog.py
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
       - name: Build and verify the signed APK
         if: env.PUBLISH == 'true'
         env:

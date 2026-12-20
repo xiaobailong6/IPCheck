@@ -53,10 +53,10 @@ fun measurementRequest(host:String,https:Boolean,region:String,selected:List<Pai
     var target by rememberSaveable { mutableStateOf(initial) }
     var region by rememberSaveable { mutableStateOf(if(initial.isEmpty()) "" else "preset") }
     var https by rememberSaveable { mutableStateOf(false) }
-    var search by remember { mutableStateOf("") }
-    val selected=remember { mutableStateListOf<Pair<String,String>>() }
-    var measurement by remember { mutableStateOf<JSONObject?>(null) }
-    var submitted by remember { mutableStateOf("") }
+    var search by rememberSession("ping-search") { mutableStateOf("") }
+    val selected=rememberSession("ping-selected") { mutableStateListOf<Pair<String,String>>() }
+    var measurement by rememberSession("ping-result") { mutableStateOf<JSONObject?>(null) }
+    var submitted by rememberSession("ping-submitted") { mutableStateOf("") }
     Panel(Page.PING.title()) {
         Note(tr("使用 Globalping 公开测量。仅填写你有权检测的公网地址。目标和结果可能公开，停止仅取消本机轮询。","Public Globalping test. Only check authorized public targets. Results and target may be public. Stop ends local polling."))
         OutlinedTextField(target,{target=it.take(253)},Modifier.fillMaxWidth(),placeholder={ Note(tr("公网 IP 或域名","Public IP or domain")) },singleLine=true,
@@ -67,7 +67,7 @@ fun measurementRequest(host:String,https:Boolean,region:String,selected:List<Pai
         Choices(continents,region,{names[continents.indexOf(it)]}) {region=it}
         if(region=="preset") Note(tr("美国、德国、英国、法国、日本、加拿大、中国、韩国各选一个可用测点。","One available probe per country in US, DE, GB, FR, JP, CA, CN and KR."))
         if(region=="custom") {
-            Load(Unit,{OneIpApi.nodes()}) { nodes ->
+            Load("globalping-nodes",{OneIpApi.nodes()}) { nodes ->
                 OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Note(tr("搜索国家或城市","Country or city"))})
                 var limit by remember(search) {mutableIntStateOf(12)}
                 val matches=remember(search,nodes) {nodes.filter { it.joinFields("cc","city","name").contains(search.trim(),true) }}
@@ -205,11 +205,11 @@ private suspend fun transfer(upload:Boolean,connections:Int,publish:(Transfer)->
 }
 @Composable fun Speed() {
     var count by rememberSaveable { mutableIntStateOf(4) }
-    var phase by remember {mutableIntStateOf(0)}
-    var node by remember { mutableStateOf("") }
-    val idle=remember { mutableStateListOf<Int>() }
-    var down by remember {mutableStateOf(Transfer())}
-    var up by remember {mutableStateOf(Transfer())}
+    var phase by rememberSession("speed-phase") {mutableIntStateOf(0)}
+    var node by rememberSession("speed-node") { mutableStateOf("") }
+    val idle=rememberSession("speed-idle") { mutableStateListOf<Int>() }
+    var down by rememberSession("speed-down") {mutableStateOf(Transfer())}
+    var up by rememberSession("speed-up") {mutableStateOf(Transfer())}
     val labels=if(English.current) listOf("Cloudflare","Latency","Download","Upload") else listOf("Cloudflare","延迟","下载","上传")
     Panel(Page.SPEED.title()+" · "+labels[phase]) {
         Note(tr("Cloudflare · 每阶段约 10 秒，最多下载 200 MB、上传 100 MB，可能产生流量费用。","Cloudflare · About 10 seconds per phase, up to 200 MB down and 100 MB up. Data charges may apply."))

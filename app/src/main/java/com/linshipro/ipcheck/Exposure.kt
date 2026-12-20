@@ -45,10 +45,10 @@ private val dnsSources=listOf(
     Triple("BrowserLeaks DNS6","dns6.browserleaks.net/",3)
 )
 @Composable fun DnsPage() {
-    val hits=remember { mutableStateListOf<Resolver>() }
-    val exits=remember { mutableStateMapOf<String,String>() }
-    var count by remember { mutableIntStateOf(0) }
-    var missed by remember { mutableIntStateOf(0) }
+    val hits=rememberSession("dns-hits") { mutableStateListOf<Resolver>() }
+    val exits=rememberSession("dns-exits") { mutableStateMapOf<String,String>() }
+    var count by rememberSession("dns-count") { mutableIntStateOf(0) }
+    var missed by rememberSession("dns-missed") { mutableIntStateOf(0) }
     val total=dnsSources.sumOf { it.third }
     Panel(Page.DNS.title()) {
         Note(tr("通过 Surfshark、Fastly 与 BrowserLeaks 采样，对照 HTTP 出口。公共 DNS 可能跨区。","Compare Surfshark, Fastly and BrowserLeaks samples with HTTP exits. Public DNS may operate across regions."))
@@ -152,10 +152,10 @@ private suspend fun stun(host:String,port:Int)=withContext(Dispatchers.IO) {
     }
 }
 @Composable fun Exposure() {
-    val http=remember { mutableStateListOf<String>() }
-    val udp=remember { mutableStateMapOf<String,String>() }
-    val local=remember { mutableStateListOf<String>() }
-    var done by remember { mutableStateOf(false) }
+    val http=rememberSession("rtc-http") { mutableStateListOf<String>() }
+    val udp=rememberSession("rtc-udp") { mutableStateMapOf<String,String>() }
+    val local=rememberSession("rtc-local") { mutableStateListOf<String>() }
+    var done by rememberSession("rtc-done") { mutableStateOf(false) }
     Panel(Page.RTC.title()+" · Android") {
         Note(tr("比较本机接口、HTTP 出口与 Google、Cloudflare 的 STUN 映射。无法读取其他浏览器的 ICE 候选。","Compares Android interfaces and HTTP exits with Google and Cloudflare STUN. Other browsers’ ICE candidates are private."))
         RunControl {
@@ -186,15 +186,15 @@ private suspend fun stun(host:String,port:Int)=withContext(Dispatchers.IO) {
         http.forEach { Fact("HTTP",it) }
         udp.forEach { (host,ip) ->Fact(host,ip.ifBlank {"—"}) }
         (http+udp.values).filter { it.isNotBlank() }.distinct().forEach { ip ->
-            Load(ip,{ OneIpApi.geo(ip) }) { Fact(ip,it.joinFields("country","city","isp")) }
+            Load("geo:$ip",{ OneIpApi.geo(ip) }) { Fact(ip,it.joinFields("country","city","isp")) }
         }
     }
 }
 
 @Composable fun RunControl(enabled:Boolean=true,block:suspend ()->Unit) {
     val scope=rememberCoroutineScope()
-    var job by remember { mutableStateOf<Job?>(null) }
-    var message by remember { mutableStateOf("") }
+    var job by rememberSession("manual-job") { mutableStateOf<Job?>(null) }
+    var message by rememberSession("manual-message") { mutableStateOf("") }
     val stop=tr("已停止","Stopped")
     val done=tr("已完成","Complete")
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {

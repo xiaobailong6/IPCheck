@@ -67,6 +67,11 @@ internal fun accessAverage(ratings:List<Int>,total:Int):Double? =
     if(ratings.size>=3 && ratings.size*5>=total*3) ratings.average() else null
 
 @Composable fun ScenarioTests() {
+    // These samples describe the device network, independently of the IP currently being viewed.
+    CompositionLocalProvider(Session provides DeviceSession.current) { CachedScenarioTests() }
+}
+
+@Composable private fun CachedScenarioTests() {
     val catalog=catalog("scenarios")
     val groups=remember(catalog) {catalog.groupBy {it.str("group")}}
     val en=English.current
@@ -74,12 +79,14 @@ internal fun accessAverage(ratings:List<Int>,total:Int):Double? =
         (0 until groups.values.maxOf {it.size}).flatMap {i->groups.values.mapNotNull {it.getOrNull(i)}}
     }
     var detail by rememberSaveable {mutableStateOf("")}
-    var round by remember {mutableIntStateOf(0)}
-    var running by remember {mutableStateOf(true)}
-    var expired by remember {mutableStateOf(false)}
-    val results=remember(round) {mutableStateMapOf<String,List<Pair<Int,Int>>>()}
-    LaunchedEffect(running,round) {
-        if(!running) return@LaunchedEffect
+    var round by rememberSession("scenario-round") {mutableIntStateOf(0)}
+    SessionGroup("scenarios",round) {
+    val session=Session.current
+    var running by rememberSession("running") {mutableStateOf(true)}
+    var expired by rememberSession("expired") {mutableStateOf(false)}
+    val results=rememberSession("results") {mutableStateMapOf<String,List<Pair<Int,Int>>>()}
+    SessionEffect("measure") {
+        try {
         withTimeoutOrNull(20_000L) {
             repeat(8) {
                 var next=0
@@ -101,16 +108,16 @@ internal fun accessAverage(ratings:List<Int>,total:Int):Double? =
                 }
             }
         }
-        running=false
+        } finally { running=false }
     }
-    LaunchedEffect(round) {delay(300_000L);expired=true}
+    SessionEffect("expiry") {delay(300_000L);expired=true}
     Row(verticalAlignment=Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {Note(tr("应用访问评级 · ","Access ratings · ")+results.size+"/"+catalog.size)}
         Link(if(running) tr("停止检测","Stop") else tr("重新检测","Retest")) {
-            if(running) running=false else {expired=false;round++;running=true}
+            if(running) { session.cancelTask("measure");running=false } else {round++}
         }
     }
-    if(running) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(running) Pending(tr("正在采样，可切换页面","Sampling; you can switch pages"))
     if(expired) Note(tr("样本已过期，请重新检测。","Samples expired. Run the test again."),colors.error)
     Row {
         Box(Modifier.weight(.44f)) {Note(tr("场景","Scenario"))}
@@ -153,4 +160,5 @@ internal fun accessAverage(ratings:List<Int>,total:Int):Double? =
             }
         }
     }
+}
 }

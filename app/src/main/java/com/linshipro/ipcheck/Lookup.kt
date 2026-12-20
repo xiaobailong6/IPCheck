@@ -28,7 +28,7 @@ import androidx.compose.ui.text.AnnotatedString
 
 @Composable fun Lookup(initial:String,whois:Boolean) {
     var query by rememberSaveable(initial) { mutableStateOf(initial) }
-    var run by remember { mutableIntStateOf(0) }
+    var run by rememberSession("lookup-round") { mutableIntStateOf(0) }
     val go=Go.current
     val clipboard=LocalClipboardManager.current
     val prefs=LocalContext.current.getSharedPreferences("lookup",android.content.Context.MODE_PRIVATE)
@@ -36,7 +36,7 @@ import androidx.compose.ui.text.AnnotatedString
     var history by remember(bucket) {
         mutableStateOf(runCatching {JSONArray(prefs.getString(bucket,"[]") ?: "[]").rows()}.getOrDefault(emptyList()))
     }
-    var force by remember {mutableStateOf(false)}
+    var force by rememberSession("lookup-force") {mutableStateOf(false)}
     var isShowing by rememberSaveable {mutableStateOf(whois || initial.isBlank())}
     fun select(value:String,refresh:Boolean=false) {
         force=refresh || value.equals(query,true)
@@ -84,7 +84,7 @@ import androidx.compose.ui.text.AnnotatedString
                 Refresh {select(query,true)}
             }
         }
-        if(!whois && query.isEmpty()) Load(Unit,{OneIpApi.api("/me").str("ip")}) { ip ->
+        if(!whois && query.isEmpty()) Load("current-ip",{OneIpApi.api("/me").str("ip")}) { ip ->
             Link(tr("查询当前 IP","Check current IP")+"  "+masked(ip)) {select(ip)}
         }
         if(query.isNotBlank()) {
@@ -96,11 +96,11 @@ import androidx.compose.ui.text.AnnotatedString
         }
     }
     if(query.isBlank()) return
-    key(query,run) {
+    SessionGroup("lookup-result",query,run) {
         when {
-            whois -> Load(query,{lookup(query)}) { data ->
+            whois -> Load("whois",{lookup(query)}) { data ->
                 Registration(data)
-                var expanded by remember {mutableStateOf(false)}
+                var expanded by rememberSaveable {mutableStateOf(false)}
                 Panel {
                     Disclosure(tr("查看原始 RDAP 数据","Raw RDAP data"),expanded,{expanded=!expanded}) {
                         val raw=remember(data) {data.toString(2)}
@@ -113,8 +113,8 @@ import androidx.compose.ui.text.AnnotatedString
             }
             !validIp(query) -> Note(tr("请输入有效的 IPv4 或 IPv6 地址","Enter a valid IPv4 or IPv6 address"),colors.error)
             else -> {
-                Load(query,{lookup(query)}) { Profile(query,it) }
-                Load(query,{OneIpApi.sources(query)}) { result ->
+                Load("profile",{lookup(query)}) { Profile(query,it) }
+                Load("sources",{OneIpApi.sources(query)}) { result ->
                     Panel(tr("多源定位","Location sources")) {
                         val sources=result.rows("sources").filter { sameIp(it.str("ip"),query) }
                         if(sources.isEmpty()) Note("—")
@@ -126,7 +126,7 @@ import androidx.compose.ui.text.AnnotatedString
                     }
                     result.optJSONObject("rdap")?.let { Registration(it) }
                 }
-                Load(query,{OneIpApi.network(query)}) { Routes(it) }
+                Load("network",{OneIpApi.network(query)}) { Routes(it) }
                 Panel(tr("延迟与使用场景","Latency and usage")) {
                     Link(Page.PING.title()+" ›") {go(Page.PING,query)}
                     Note(tr("以下测试使用设备当前网络，查询其他 IP 时不会从该地址发起请求。","Website tests originate from this device, independently of the queried address."))

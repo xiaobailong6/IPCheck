@@ -56,7 +56,7 @@ private val platforms=listOf(
                         SiteIcon("https://icons.duckduckgo.com/ip3/$host.ico")
                         Text(if(name=="Qwen") tr("通义千问",name) else name,Modifier.weight(1f),fontSize=12.sp,lineHeight=16.sp)
                         Box(Modifier.width(58.dp),contentAlignment=Alignment.CenterEnd) {
-                            Load(host,{
+                            Load("ai-probe:$host",{
                                 optional {
                                     val start=System.nanoTime()
                                     when(host) {
@@ -66,7 +66,7 @@ private val platforms=listOf(
                                     }
                                     ((System.nanoTime()-start)/1_000_000).toInt()
                                 } ?: -1
-                            }) { ms ->
+                            },pending={Note("…")}) { ms ->
                                 if(ms<0) Note("×",colors.error)
                                 else Note("$ms ms",if(ms<100) good else if(ms<400) Color(0xffb78013) else colors.error)
                             }
@@ -83,21 +83,21 @@ private val platforms=listOf(
     val api=if(gpt) "https://api.openai.com/v1" else "https://api.anthropic.com"
     val go=Go.current
     val uri=LocalUriHandler.current
-    var run by remember {mutableIntStateOf(0)}
-    key(run) {
+    var run by rememberSession("ai-round") {mutableIntStateOf(0)}
+    SessionGroup("ai",run) {
         Panel(if(gpt) Page.GPT.title() else Page.CLAUDE.title(),{Refresh {run++}}) {
             Note(tr("仅检测公开站点的响应和出口，无需登录。HTTP 结果无法判定账号或地区是否可用。","Checks public responses and egress without login. HTTP results do not establish account or regional availability."))
             val endpoints=if(gpt) listOf("https://chatgpt.com/favicon.ico","https://api.openai.com/favicon.ico")
                 else listOf("https://claude.ai/cdn-cgi/trace","https://anthropic.com/favicon.ico")
             endpoints.forEach { url ->
-                Load(url,{ OneIpApi.probe(url) },url.removePrefix("https://")+" · ") { (status,ms) ->
+                Load("probe:$url",{ OneIpApi.probe(url) },url.removePrefix("https://")+" · ") { (status,ms) ->
                     Fact(url.removePrefix("https://").substringBefore("/"),"HTTP $status · $ms ms",if(status<400) good else muted)
                 }
             }
             val id=if(gpt) "9" else "4"
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Link(Page.STATUS.title()) {go(Page.STATUS,id)}
-                Load(id,{OneIpApi.status(id)}) {Indicator(it)}
+                Load("status:$id",{OneIpApi.status(id)}) {Indicator(it)}
             }
             Row {
                 Link(tr("官网 ↗","Website ↗")) {uri.openUri("https://$host/")}
@@ -105,12 +105,12 @@ private val platforms=listOf(
             }
             Link(tr("开发文档 ↗","Documentation ↗")) {uri.openUri(if(gpt) "https://platform.openai.com/docs/overview" else "https://platform.claude.com/docs/en/api/overview")}
         }
-        val results=remember { mutableStateMapOf<String,String>() }
+        val results=rememberSession("egress-results") { mutableStateMapOf<String,String>() }
         val domestic=tr("国内出口","China")
         val labels=listOf(domestic,"Cloudflare",host)
         Panel(tr("分流出口","Egress routes")) {
             labels.forEachIndexed { i,label ->
-                Load(i,{
+                Load("egress:$i",{
                     val ip=if(i==0) OneIpApi.domestic() else OneIpApi.trace(if(i==1) "1.1.1.1" else host).getValue("ip")
                     results[i.toString()]=ip
                     ip
@@ -119,7 +119,7 @@ private val platforms=listOf(
                         Text(label,Modifier.weight(1f),fontSize=13.sp)
                         Link(masked(ip)) {go(Page.IP,ip)}
                     }
-                    Load(ip,{OneIpApi.geo(ip)}) {Note(it.joinFields("country","region","city","isp"))}
+                    Load("geo:$ip",{OneIpApi.geo(ip)}) {Note(it.joinFields("country","region","city","isp"))}
                 }
             }
             val cf=results["1"]
@@ -131,7 +131,7 @@ private val platforms=listOf(
             Fact(tr("语言","Languages"),LocalConfiguration.current.locales.toLanguageTags())
             Fact(tr("系统时区","System zone"),TimeZone.getDefault().id)
             Fact(tr("机型","Model"),Build.MANUFACTURER+" "+Build.MODEL)
-            results["2"]?.let { ip -> Load(ip,{OneIpApi.profile(ip)}) { info ->
+            results["2"]?.let { ip -> Load("profile:$ip",{OneIpApi.profile(ip)}) { info ->
                 val zone=info.str("timezone")
                 if(zone.isNotBlank()) {
                     Fact(tr("出口时区","Exit zone"),zone)
@@ -176,9 +176,9 @@ private val platforms=listOf(
     val config=LocalConfiguration.current
     val metrics=ctx.resources.displayMetrics
     val cm=ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    var run by remember {mutableIntStateOf(0)}
+    var run by rememberSession("device-round") {mutableIntStateOf(0)}
     Panel(page.title()+" · Android",{Refresh {run++}},help=tr("这些数据来自 IPCheck 进程可见的设备与网络信息，不代表 Chrome 或其他浏览器。","These readings describe IPCheck on Android. They do not describe Chrome or other browsers.")) {}
-    key(run) {
+    SessionGroup("device",run) {
         val net=cm.activeNetwork
         val caps=cm.getNetworkCapabilities(net)
         val props=cm.getLinkProperties(net)
@@ -218,7 +218,7 @@ private val platforms=listOf(
                     fields.forEach { (k,v)-> Fact(k,v) }
                 }
                 else Panel("TLS · IPCheck",help=tr("服务器观察本次 Android 网络请求的 TLS 握手信息。未提供的字段显示横线。","TLS values observed by the server for this Android connection. Missing fields are shown as dashes.")) {
-                    Load(run,{OneIpApi.api("/browser/tls-fingerprint")}) { tls ->
+                    Load("tls",{OneIpApi.api("/browser/tls-fingerprint")}) { tls ->
                         listOf("tlsVersion","tlsCipher","ja3","ja4","source").forEach { name ->
                             Fact(name,if(Hidden.current && name.startsWith("ja")) "••••••" else tls.str(name).ifBlank {"—"})
                         }
@@ -232,7 +232,7 @@ private val platforms=listOf(
                 Fact(tr("系统与应用语言","System vs app locale"),if(config.locales[0].language==appLanguage) match else diff)
                 Fact(tr("像素密度","Display density"),if(config.densityDpi==metrics.densityDpi) match else diff)
                 Fact(tr("网络已验证","Validated network"),if(caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true) yes else no)
-                Load(run,{OneIpApi.api("/me")}) { me ->
+                Load("me",{OneIpApi.api("/me")}) { me ->
                     val zone=me.str("timezone")
                     Fact(tr("设备时区","Device zone"),TimeZone.getDefault().id)
                     Fact(tr("出口时区","Egress zone"),zone.ifEmpty {"—"})

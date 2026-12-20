@@ -7,7 +7,7 @@ IPCheck 使用 Kotlin、Jetpack Compose 和 Material 3 实现 [One IP](https://g
 ## 在 GitHub Actions 编译与发布
 
 1. 推送到 `main` 或 `master`，或在这两个分支手动运行 Android build，自动生成 `v1.2.0-r<运行编号>` 格式的编号。推送 `v*` 标签时沿用标签。每次触发独立发布，若只想创建一个 Release，选其中一种即可。拉取请求和其他普通分支的手动运行仅校验和测试。
-2. [工作流](.github/workflows/android.yml) 使用 JDK 17、Gradle 8.9、Android SDK 35 与 Build Tools 35.0.0，检查目录并运行单元测试，通过后才构建发布版。版本为 1.2.0，版本号在基础值 3 上累加工作流编号。
+2. [工作流](.github/workflows/android.yml) 使用 JDK 17、Gradle 8.9、Android SDK 35 与 Build Tools 35.0.0，检查目录、运行单元测试并构建 Debug APK；符合发布条件时再构建和验证签名发布版。版本为 1.2.0，版本号在基础值 3 上累加工作流编号。
 3. 签名校验通过后，在 GitHub Releases 中创建对应版本，应用附件只有 `IPCheck.apk`，更新内容读取 [RELEASE_NOTES.md](RELEASE_NOTES.md)。GitHub 自带的源码下载项不属于构建附件。工作流需要仓库允许 `contents: write`。重跑同一编号不会覆盖已发布的文件。
 
 ### 固定发布签名
@@ -27,6 +27,7 @@ IPCheck 使用 Kotlin、Jetpack Compose 和 Material 3 实现 [One IP](https://g
 
 - 首页自动请求国内和外部出口、地理信息、AI 站点、连通性、分流与服务状态。有定位数据时，卡片地图和 IP 详情地图按可视区域请求 OpenStreetMap 图块。图块坐标会反映大致地区，不在请求中附带查询 IP。开启 IP 遮罩后停止显示这些定位地图。可见站点图标通过 DuckDuckGo 或 One IP 获取。正在访问的服务可看到该请求的出口地址。
 - IP、WHOIS 等查询会把输入提交给 One IP。打开 IP 详情时会从本机自动测试 12 类共 65 个固定站点，每站至多 8 个样本，可手动停止。IP 和 WHOIS 在应用私有存储中各保留最近 10 个成功查询的结果，可分别清空。地址遮罩不会匿名化其他网络请求。偏好和每个 AI 平台最近 20 条出口变更保存在设备上，历史可以分别清空。
+- 页面间切换会话内保留诊断结果和进行中的自动检测。首页加载使用静态轻量提示与分组状态；手动刷新时重新运行对应检测。缓存不跨应用进程重启保留，首页固定保留，其余页面最多保留最近 19 个访问路由。
 - DNS 测试会访问 Surfshark、Fastly 和 BrowserLeaks。WebRTC 页比较系统接口、HTTP 出口和 STUN 映射。Android 的权限、指纹和一致性检测仅描述当前应用可见的环境，无法反映其他浏览器的全部行为。
 - 全球 Ping 由用户启动，直接调用 [Globalping](https://globalping.io/docs/api.globalping.io)。目标与结果可能公开，只测自己有权检测的公网地址。服务端可能限流，测点也可能不足。停止只取消本地等待和后续轮询。没有向原站提交未经 Turnstile 验证的测量请求。
 - Cloudflare 测速需主动启动，单轮数据负载最多约下载 200 MB 和上传 100 MB，另有协议开销。按流量计费时请留意用量。

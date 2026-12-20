@@ -43,7 +43,7 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
 }
 
 @Composable fun Home() {
-    var refresh by remember { mutableIntStateOf(0) }
+    var refresh by rememberSession("home-round") { mutableIntStateOf(0) }
     val go=Go.current
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Text(Page.HOME.title(),Modifier.weight(1f),fontSize=15.sp,fontWeight=FontWeight.SemiBold)
@@ -51,12 +51,13 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
             Text(tr("重新检测","Refresh"),fontSize=12.sp)
         }
     }
-    key(refresh) {
-        ExitCard(tr("IPv4 · 国内探测","IPv4 · China")) { OneIpApi.domestic() }
-        ExitCard(tr("IPv4 · 外部探测","IPv4 · International")) { OneIpApi.echo() }
-        Load(Unit,{ optional { OneIpApi.echo(true) }.orEmpty() }) { ip ->
+    Note(tr("保留本次检测结果；切换网络后请重新检测。","Results are kept for this session. Retest after changing networks."))
+    SessionGroup("home",refresh) {
+        ExitCard("domestic",tr("IPv4 · 国内探测","IPv4 · China")) { OneIpApi.domestic() }
+        ExitCard("international",tr("IPv4 · 外部探测","IPv4 · International")) { OneIpApi.echo() }
+        Load("egress:ipv6",{ optional { OneIpApi.echo(true) }.orEmpty() },pending={}) { ip ->
             if(ip.isNotEmpty()) Panel {
-                Load(ip,{optional {OneIpApi.geo(ip)} ?: JSONObject()}) {IpCard("IPv6",ip,it)}
+                Load("geo:$ip",{optional {OneIpApi.geo(ip)} ?: JSONObject()}) {IpCard("IPv6",ip,it)}
             }
         }
         AiSummary()
@@ -66,12 +67,10 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
             val icons=catalog("services").associate {it.str("id") to it.str("icon")}
             listOf("9" to "OpenAI","4" to "Claude","10" to "Perplexity","5" to "Cursor",
                 "0" to "Cloudflare","19" to "GitHub","15" to "Vercel","1" to "Supabase").forEach { (id,name) ->
-                Load(id,{OneIpApi.status(id)},name+" · ") { status ->
-                    Row(Modifier.fillMaxWidth().clickable { go(Page.STATUS,id) },verticalAlignment=Alignment.CenterVertically) {
-                        SiteIcon(icons[id].orEmpty())
-                        Text(name,Modifier.weight(1f),fontSize=13.sp)
-                        Indicator(status)
-                    }
+                Row(Modifier.fillMaxWidth().clickable { go(Page.STATUS,id) },verticalAlignment=Alignment.CenterVertically) {
+                    SiteIcon(icons[id].orEmpty())
+                    Text(name,Modifier.weight(1f),fontSize=13.sp)
+                    Load("status:$id",{OneIpApi.status(id)},name+" · ",pending={Note("…")}) { Indicator(it) }
                 }
             }
         }
@@ -83,12 +82,20 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
     }
 }
 
-@Composable private fun ExitCard(title:String, fetch:suspend ()->String) {
-    Load(Unit,fetch,title+" · ") { ip ->
-        var geo by remember(ip) {mutableStateOf<JSONObject?>(null)}
-        var profile by remember(ip) {mutableStateOf<JSONObject?>(null)}
-        var round by remember(ip) {mutableIntStateOf(0)}
-        LaunchedEffect(ip,round) {
+@Composable private fun ExitCard(id:String,title:String, fetch:suspend ()->String) {
+    SessionGroup("exit:$id") {
+    Load("address",fetch,title+" · ",pending={
+        Panel(title) {
+            Column(Modifier.heightIn(min=78.dp),verticalArrangement=Arrangement.Center) {
+                Pending(tr("正在识别出口地址","Identifying egress"))
+                Note("—")
+            }
+        }
+    }) { ip ->
+        var geo by rememberSession("geo",ip) {mutableStateOf<JSONObject?>(null)}
+        var profile by rememberSession("profile",ip) {mutableStateOf<JSONObject?>(null)}
+        var round by rememberSession("round",ip) {mutableIntStateOf(0)}
+        SessionEffect("details",ip,round) {
             launch {geo=optional {OneIpApi.geo(ip)} ?: JSONObject()}
             launch {profile=optional {OneIpApi.profile(ip)} ?: JSONObject()}
         }
@@ -120,12 +127,14 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
                 Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=10.dp,bottom=17.dp),
                     verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     IpCard(title,ip,info,overview=true)
-                    if(geo==null || profile==null) LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp))
+                    if(geo==null || profile==null) Note(tr("正在补充网络信息…","Fetching network details…"))
                     else if(info.length()==0) Refresh {geo=null;profile=null;round++}
                 }
             }
         }
     }
+}
+
 }
 
 @Composable fun IpCard(label:String,ip:String,info:JSONObject,overview:Boolean=false) {
@@ -206,9 +215,10 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
 }
 
 @Composable private fun ConnectivityGroup(group:String,title:String,sites:List<JSONObject>) {
-    var round by remember {mutableIntStateOf(0)}
-    val results=remember(round) {mutableStateMapOf<String,List<Int>>()}
-    val done=remember(round) {mutableStateMapOf<String,Boolean>()}
+    var round by rememberSession("sites-round:$group") {mutableIntStateOf(0)}
+    SessionGroup("sites:$group",round) {
+    val results=rememberSession("results") {mutableStateMapOf<String,List<Int>>()}
+    val done=rememberSession("done") {mutableStateMapOf<String,Boolean>()}
     val sorted=if(done.size==sites.size) sites.sortedBy {median(results[it.str("name")].orEmpty()) ?: Int.MAX_VALUE} else sites
     val label=if(group in listOf("cn","jp","us")) flag(group)+" "+title else title
     Panel(label,{
@@ -225,7 +235,7 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
             val id=site.str("name")
             key(id,round) {
                 var started by remember {mutableStateOf(false)}
-                if(started) LaunchedEffect(url,round) {
+                if(started) SessionEffect("sample:$id",url) {
                     OneIpApi.sample(url) {results[id]=it}
                     done[id]=true
                 }
@@ -251,6 +261,8 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
     }
 }
 
+}
+
 @Composable private fun Connectivity() {
     val go=Go.current
     val en=English.current
@@ -263,8 +275,8 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
         val domains=listOf("bytedance.com","taobao.com","weixin.qq.com","github.com","cloudflare.com","youtube.com")
         overviewSites.mapIndexed { i,site ->site.second to "https://icons.duckduckgo.com/ip3/${domains[i]}.ico"}.toMap()
     }
-    val results=remember { mutableStateMapOf<String,List<Int>>() }
-    LaunchedEffect(Unit) {
+    val results=rememberSession("connectivity-results") { mutableStateMapOf<String,List<Int>>() }
+    SessionEffect("connectivity") {
         all.chunked(6).forEach { batch -> coroutineScope {
             batch.forEach { (_,url) -> launch { OneIpApi.sample(url) { results[url]=it } } }
         } }
@@ -312,17 +324,18 @@ private val exitCategories=linkedMapOf("all" to ("全部" to "All"),"ai" to ("AI
 @Composable fun Split(summary:Boolean) {
     val sites=catalog("home-sites")
     val en=English.current
-    var round by remember { mutableIntStateOf(0) }
+    var round by rememberSession("split-round") { mutableIntStateOf(0) }
+    SessionGroup("split",round) {
     val expanded=!summary
     var chosen by remember(round) {mutableStateOf("")}
     var detail by remember(round) {mutableStateOf("")}
     var category by rememberSaveable { mutableStateOf("all") }
     var filter by remember(round) { mutableStateOf("") }
-    val exits=remember(round) { mutableStateMapOf<String,String>() }
-    val places=remember(round) {mutableStateMapOf<String,JSONObject>()}
-    val reached=remember(round) { mutableStateMapOf<String,Boolean>() }
+    val exits=rememberSession("exits") { mutableStateMapOf<String,String>() }
+    val places=rememberSession("places") {mutableStateMapOf<String,JSONObject>()}
+    val reached=rememberSession("reached") { mutableStateMapOf<String,Boolean>() }
     val go=Go.current
-    LaunchedEffect(round) {
+    SessionEffect("scan") {
         sites.chunked(4).forEach { batch -> coroutineScope {
             batch.forEach { site -> launch {
                 val name=site.str("name")
@@ -356,7 +369,7 @@ private val exitCategories=linkedMapOf("all" to ("全部" to "All"),"ai" to ("AI
         }
         groups.forEach { (ip,rows) ->
             key(ip) {
-                LaunchedEffect(ip,round) {
+                SessionEffect("geo:$ip") {
                     if(ip !in places) places[ip]=optional {OneIpApi.geo(ip)} ?: JSONObject()
                 }
                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -385,7 +398,7 @@ private val exitCategories=linkedMapOf("all" to ("全部" to "All"),"ai" to ("AI
             }
         }
         Note(tr("已读取 ","Observed ")+exits.values.count {it.isNotEmpty()}+"/"+sites.size+tr(" 个站点的出口"," site exits"))
-        if(exits.size<sites.size) LinearProgressIndicator(progress={exits.size.toFloat()/sites.size},modifier=Modifier.fillMaxWidth())
+        if(expanded && exits.size<sites.size) LinearProgressIndicator(progress={exits.size.toFloat()/sites.size},modifier=Modifier.fillMaxWidth())
         if(expanded) {
             HorizontalDivider(color=colors.outlineVariant)
             if(filter.isNotEmpty()) Link(tr("清除筛选 · ","Clear filter · ")+exitTitle(filter)) {filter=""}
@@ -411,7 +424,7 @@ private val exitCategories=linkedMapOf("all" to ("全部" to "All"),"ai" to ("AI
                 val ip=exits[detail]
                 if(!ip.isNullOrBlank()) {
                     Link(masked(ip)) {go(Page.IP,ip)}
-                    Load(ip,{OneIpApi.geo(ip)}) {geo->Note(geo.joinFields("country","city","isp"))}
+                    Load("geo:$ip",{OneIpApi.geo(ip)}) {geo->Note(geo.joinFields("country","city","isp"))}
                 } else Note(exitTitle(classify(item,exits,reached)))
                 if(item.has("note")) Note(item.localized("note",en))
                 if(chosen.isNotEmpty()) Link(tr("返回站点列表","Back to sites")) {detail=""}
@@ -431,6 +444,8 @@ private val exitCategories=linkedMapOf("all" to ("全部" to "All"),"ai" to ("AI
             }
         }
     }
+}
+
 }
 
 private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String,Boolean>):String {
@@ -464,24 +479,36 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
     val uri=LocalUriHandler.current
     var group by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(initial) }
-    var round by remember { mutableIntStateOf(0) }
-    val states=remember { mutableStateMapOf<String,JSONObject>() }
+    var round by rememberSession("status-round") { mutableIntStateOf(0) }
+    val states=rememberSession("status-results") { mutableStateMapOf<String,JSONObject>() }
+    var checkedAt by rememberSession("status-time") {mutableLongStateOf(0L)}
+    var checkedRound by rememberSession("status-checked-round") {mutableIntStateOf(-1)}
+    val requestedRound=round
     val lifecycle=(LocalContext.current as? MainActivity)?.lifecycle
-    LaunchedEffect(lifecycle,round) {
+    LaunchedEffect(lifecycle,requestedRound,checkedRound,checkedAt) {
         lifecycle?.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            delay(120_000)
+            // A manual refresh or returning to a stale page must not start a timer
+            // that cancels an in-flight batch before it can finish.
+            if(checkedRound!=requestedRound) awaitCancellation()
+            val age=(System.currentTimeMillis()-checkedAt).coerceAtLeast(0L)
+            delay((120_000L-age).coerceIn(1000L,120_000L))
             round++
+            awaitCancellation()
         }
     }
-    LaunchedEffect(round) {
+    SessionEffect("status-fetch",round) {
+        coroutineScope {
         services.sortedByDescending { it.str("id")==selected }.forEach { item ->
             launch {
                 val id=item.str("id")
                 val data=optional {OneIpApi.status(id)}
                 ensureActive()
-                states[id]=data ?: JSONObject()
+                if(data!=null || id !in states) states[id]=data ?: JSONObject()
             }
         }
+        }
+        checkedAt=System.currentTimeMillis()
+        checkedRound=requestedRound
     }
     Panel(Page.STATUS.title()+"  "+states.size+"/"+services.size,{Refresh {round++}}) {
         Choices(listOf("")+services.map {it.str("group")}.distinct(),group,{ when(it) {
@@ -541,7 +568,7 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
         val data=states[selected]
         GlassDialog(item.localized("name",en)+tr(" · 服务详情"," · Service details"),{selected=""}) {
             if(item.has("note")) Note(item.localized("note",en))
-            if(data==null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(data==null) Pending()
             else {
                 Indicator(data)
                 Note(data.optJSONObject("status")?.str("description").orEmpty())
