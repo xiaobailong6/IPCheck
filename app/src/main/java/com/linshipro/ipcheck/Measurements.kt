@@ -59,7 +59,8 @@ fun measurementRequest(host:String,https:Boolean,region:String,selected:List<Pai
     var submitted by rememberSession("ping-submitted") { mutableStateOf("") }
     Panel(Page.PING.title()) {
         Note(tr("使用 Globalping 公开测量。仅填写你有权检测的公网地址。目标和结果可能公开，停止仅取消本机轮询。","Public Globalping test. Only check authorized public targets. Results and target may be public. Stop ends local polling."))
-        OutlinedTextField(target,{target=it.take(253)},Modifier.fillMaxWidth(),placeholder={ Note(tr("公网 IP 或域名","Public IP or domain")) },singleLine=true,
+        OutlinedTextField(target,{target=it.take(253)},Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(16.dp)),
+            shape=RoundedCornerShape(16.dp),placeholder={ Note(tr("公网 IP 或域名","Public IP or domain")) },singleLine=true,
             visualTransformation=if(Hidden.current) PasswordVisualTransformation() else VisualTransformation.None)
         Choices(listOf(false,true),https,{if(it) "HTTPS" else "ICMP"}) {https=it}
         val names=if(English.current) listOf("Global","Asia","Europe","N. America","S. America","Africa","Oceania","Custom","8 countries")
@@ -68,7 +69,8 @@ fun measurementRequest(host:String,https:Boolean,region:String,selected:List<Pai
         if(region=="preset") Note(tr("美国、德国、英国、法国、日本、加拿大、中国、韩国各选一个可用测点。","One available probe per country in US, DE, GB, FR, JP, CA, CN and KR."))
         if(region=="custom") {
             Load("globalping-nodes",{OneIpApi.nodes()}) { nodes ->
-                OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Note(tr("搜索国家或城市","Country or city"))})
+                OutlinedTextField(search,{search=it},Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(16.dp)),
+                    shape=RoundedCornerShape(16.dp),singleLine=true,placeholder={Note(tr("搜索国家或城市","Country or city"))})
                 var limit by remember(search) {mutableIntStateOf(12)}
                 val matches=remember(search,nodes) {nodes.filter { it.joinFields("cc","city","name").contains(search.trim(),true) }}
                 Note(tr("已选 ","Selected ")+selected.size+"/6")
@@ -234,7 +236,7 @@ private suspend fun transfer(upload:Boolean,connections:Int,publish:(Transfer)->
             Text(r.points.lastOrNull()?.let {String.format(Locale.US,"%.1f Mbps",it)} ?: "— Mbps",
                 fontSize=26.sp,fontWeight=FontWeight.Bold,color=colors.primary)
             val tint=colors.primary
-            Canvas(Modifier.fillMaxWidth().height(72.dp).background(colors.surfaceVariant,RoundedCornerShape(8.dp))) {
+            Canvas(Modifier.fillMaxWidth().height(72.dp).glassSurface(RoundedCornerShape(14.dp))) {
                 val top=(r.points.maxOrNull() ?: 1f).coerceAtLeast(1f)
                 r.points.forEachIndexed { index,value ->
                     val dx=size.width/r.points.size

@@ -22,6 +22,7 @@ class DiagnosticsTest {
             assertEquals(level,accessStars(List(3) {200 to ms}))
         val fast=List(3) {200 to 35}
         assertNull(accessStars(fast.take(2)))
+        assertEquals(5,accessStars(fast+listOf(0 to -1)))
         assertNull(accessStars(fast+listOf(429 to 0)))
         assertNull(accessAverage(listOf(4,5,3),6))
         assertEquals(4.0,accessAverage(listOf(4,5,3),5)!!,0.001)
@@ -41,6 +42,13 @@ class DiagnosticsTest {
         assertNull(median(listOf(-1,-1)))
         assertEquals(31,median(listOf(40,21,-1)))
         assertEquals(30,median(listOf(40,30,10,-1)))
+    }
+
+    @Test fun failedStatusRefreshMovesCachedHealthyServiceToUnknown() {
+        assertEquals(1,statusSection("none",false))
+        assertEquals(2,statusSection("none",true))
+        assertEquals(0,statusSection("major",false))
+        assertEquals(2,statusSection(null,false))
     }
 
     @Test fun profileNeedsExplicitEvidence() {

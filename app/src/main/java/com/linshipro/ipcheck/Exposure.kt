@@ -52,7 +52,7 @@ private val dnsSources=listOf(
     val total=dnsSources.sumOf { it.third }
     Panel(Page.DNS.title()) {
         Note(tr("通过 Surfshark、Fastly 与 BrowserLeaks 采样，对照 HTTP 出口。公共 DNS 可能跨区。","Compare Surfshark, Fastly and BrowserLeaks samples with HTTP exits. Public DNS may operate across regions."))
-        RunControl {
+        RunControl(autoStart=true) {
             count=0; missed=0; hits.clear(); exits.clear()
             coroutineScope {
                 listOf(false,true).forEach { v6 -> launch {
@@ -158,7 +158,7 @@ private suspend fun stun(host:String,port:Int)=withContext(Dispatchers.IO) {
     var done by rememberSession("rtc-done") { mutableStateOf(false) }
     Panel(Page.RTC.title()+" · Android") {
         Note(tr("比较本机接口、HTTP 出口与 Google、Cloudflare 的 STUN 映射。无法读取其他浏览器的 ICE 候选。","Compares Android interfaces and HTTP exits with Google and Cloudflare STUN. Other browsers’ ICE candidates are private."))
-        RunControl {
+        RunControl(autoStart=true) {
             done=false; http.clear(); udp.clear(); local.clear()
             local.addAll(withContext(Dispatchers.IO) {
                 NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().flatMap { it.inetAddresses.toList() }
@@ -191,27 +191,41 @@ private suspend fun stun(host:String,port:Int)=withContext(Dispatchers.IO) {
     }
 }
 
-@Composable fun RunControl(enabled:Boolean=true,block:suspend ()->Unit) {
-    val scope=rememberCoroutineScope()
+@Composable fun RunControl(enabled:Boolean=true,autoStart:Boolean=false,block:suspend ()->Unit) {
+    val bucket=Session.current
     var job by rememberSession("manual-job") { mutableStateOf<Job?>(null) }
     var message by rememberSession("manual-message") { mutableStateOf("") }
+    var round by rememberSession("manual-round") { mutableIntStateOf(0) }
     val stop=tr("已停止","Stopped")
     val done=tr("已完成","Complete")
-    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        Button(enabled=enabled || job!=null,shape=RoundedCornerShape(9.dp),onClick={
-            if(job!=null) job?.cancel()
-            else {
-                message=""
-                job=scope.launch(start=CoroutineStart.LAZY) {
-                    try {block();ensureActive();message=done}
-                    catch(e:Exception) {
-                        message=if(e is CancellationException) stop else e.message.orEmpty().take(130).ifEmpty {"Error"}
-                    } finally { job=null }
-                }
-                job?.start()
+    fun start() {
+        val nextRound=round+1
+        round=nextRound
+        message=""
+        val next=bucket.task("manual-job",listOf(nextRound),start=CoroutineStart.LAZY) {
+            val self=currentCoroutineContext().job
+            try {block();ensureActive();message=done}
+            catch(e:Exception) {
+                message=if(e is CancellationException) stop else e.message.orEmpty().take(130).ifEmpty {"Error"}
+            } finally {if(job===self) job=null}
+        }
+        job=next
+        next.start()
+    }
+    LaunchedEffect(enabled,autoStart) {
+        if(enabled && autoStart && job==null && message.isEmpty()) start()
+    }
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        GlassButton(enabled=enabled || job?.isActive==true,onClick={
+            if(job?.isActive==true) job?.cancel() else start()
+        }) {
+            if(job?.isActive==true) {
+                WaitingOrb(compact=true)
+                Spacer(Modifier.width(8.dp))
             }
-        }) {Text(if(job==null) tr("开始检测","Start") else tr("停止","Stop"))}
-        if(job!=null) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
+            Text(if(job==null) tr("开始检测","Start") else tr("停止检测","Stop test"))
+        }
+        if(job?.isActive==true) Note(tr("检测进行中，请稍候…","Testing, please wait…"))
         else if(message.isNotEmpty()) Note(message)
     }
 }

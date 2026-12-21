@@ -140,7 +140,7 @@ private suspend fun tile(context:Context,zoom:Int,x:Int,y:Int):ImageBitmap=mapSl
             }
         }
         if(!background) {
-            Column(Modifier.align(Alignment.TopEnd).padding(7.dp).background(surface.copy(.92f),RoundedCornerShape(8.dp))) {
+            Column(Modifier.align(Alignment.TopEnd).padding(7.dp).glassSurface(RoundedCornerShape(14.dp))) {
                 Link(" ＋ ") {zoom=(zoom+1).coerceAtMost(14)}
                 Link(" − ") {zoom=(zoom-1).coerceAtLeast(2)}
             }
@@ -153,7 +153,7 @@ private suspend fun tile(context:Context,zoom:Int,x:Int,y:Int):ImageBitmap=mapSl
             }
         }
         if(alpha>0f) Text("© OpenStreetMap contributors",Modifier.align(Alignment.BottomEnd)
-            .background(surface.copy(.86f)).clickable {uri.openUri("https://www.openstreetmap.org/copyright")}
+            .glassSurface(RoundedCornerShape(topStart=8.dp)).clickable {uri.openUri("https://www.openstreetmap.org/copyright")}
             .padding(horizontal=5.dp,vertical=2.dp),color=muted,fontSize=9.sp,lineHeight=12.sp)
     }
 }

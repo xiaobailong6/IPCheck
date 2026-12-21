@@ -268,7 +268,7 @@ import androidx.compose.ui.text.AnnotatedString
         }
     }
     Canvas((if(compact) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(2f))
-        .then(taps).background(colors.surfaceVariant,RoundedCornerShape(9.dp))) {
+        .then(taps).glassSurface(RoundedCornerShape(14.dp))) {
         scale(size.width/360f,size.height/180f,pivot=Offset.Zero) { drawPath(land,tint.copy(.24f)) }
         markers.values.forEach { c ->
             val p=xy(c,size.width,size.height)
@@ -296,7 +296,7 @@ import androidx.compose.ui.text.AnnotatedString
             Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {Note(heads[i])}
         }
     }
-    Box(Modifier.fillMaxWidth().height(height).background(colors.surfaceVariant,RoundedCornerShape(9.dp))) {
+    Box(Modifier.fillMaxWidth().height(height).glassSurface(RoundedCornerShape(14.dp))) {
         Canvas(Modifier.fillMaxSize()) {
             val w=size.width/count
             for(i in 0 until count-1) {
@@ -323,7 +323,7 @@ import androidx.compose.ui.text.AnnotatedString
                 Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.SpaceAround,
                     horizontalAlignment=Alignment.CenterHorizontally) {
                     nodes.forEach {asn ->
-                        Text("AS"+asn.removePrefix("AS"),Modifier.background(colors.surface,RoundedCornerShape(6.dp))
+                        Text("AS"+asn.removePrefix("AS"),Modifier.glassSurface(RoundedCornerShape(8.dp))
                             .padding(horizontal=5.dp,vertical=4.dp),color=tint,fontSize=10.sp,lineHeight=14.sp)
                     }
                 }

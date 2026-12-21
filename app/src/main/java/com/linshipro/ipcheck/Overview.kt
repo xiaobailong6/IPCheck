@@ -23,6 +23,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,10 +31,19 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 
 fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field) else str(field)
+
+internal fun statusSection(indicator:String?,failed:Boolean):Int = when {
+    failed -> 2
+    indicator in listOf("critical","major","minor","maintenance") -> 0
+    indicator=="none" -> 1
+    else -> 2
+}
 
 @Composable fun catalog(name:String):List<JSONObject> {
     val ctx=LocalContext.current
@@ -47,7 +57,7 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
     val go=Go.current
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Text(Page.HOME.title(),Modifier.weight(1f),fontSize=15.sp,fontWeight=FontWeight.SemiBold)
-        OutlinedButton(onClick={refresh++},shape=RoundedCornerShape(8.dp),contentPadding=PaddingValues(horizontal=14.dp)) {
+        GlassButton(onClick={refresh++}) {
             Text(tr("重新检测","Refresh"),fontSize=12.sp)
         }
     }
@@ -67,17 +77,17 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
             val icons=catalog("services").associate {it.str("id") to it.str("icon")}
             listOf("9" to "OpenAI","4" to "Claude","10" to "Perplexity","5" to "Cursor",
                 "0" to "Cloudflare","19" to "GitHub","15" to "Vercel","1" to "Supabase").forEach { (id,name) ->
-                Row(Modifier.fillMaxWidth().clickable { go(Page.STATUS,id) },verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable { go(Page.STATUS,id) },verticalAlignment=Alignment.CenterVertically) {
                     SiteIcon(icons[id].orEmpty())
                     Text(name,Modifier.weight(1f),fontSize=13.sp)
-                    Load("status:$id",{OneIpApi.status(id)},name+" · ",pending={Note("…")}) { Indicator(it) }
+                    Load("status:$id",{OneIpApi.status(id)},name+" · ",pending={WaitingOrb(compact=true)}) { Indicator(it) }
                 }
             }
         }
         Panel(tr("当前环境","Environment")) {
             Fact("Android",android.os.Build.VERSION.RELEASE)
             Fact(tr("时区","Time zone"),java.util.TimeZone.getDefault().id)
-            Row { listOf(Page.DNS,Page.RTC,Page.PRINT).forEach { p -> Link(p.title()) {go(p,"")} } }
+            Row(Modifier.horizontalScroll(rememberScrollState())) { listOf(Page.DNS,Page.RTC,Page.PRINT).forEach { p -> Link(p.title()) {go(p,"")} } }
         }
     }
 }
@@ -112,10 +122,10 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
         val scheme=if(perfect) darkColorScheme(surface=Color(0xff191d24),primary=Color(0xffefcf91),
             onSurface=Color(0xfff3ecdf),onSurfaceVariant=Color(0xffd9ccaf)) else colors
         MaterialTheme(colorScheme=scheme) {
-            val shape=RoundedCornerShape(12.dp)
+            val shape=RoundedCornerShape(20.dp)
             val gold=if(perfect) Modifier.background(Brush.linearGradient(listOf(Color(0xff0b111c),
                 Color(0xff181d2a),Color(0xff332a20)))).border(1.dp,Color(0xffbe9d5e),shape) else Modifier
-            Box(Modifier.fillMaxWidth().clip(shape).background(colors.surface).then(gold)
+            Box(Modifier.fillMaxWidth().glassSurface(shape,raised=true).then(gold)
                 .pressClick {go(Page.IP,ip)}) {
                 if(!Hidden.current) Box(Modifier.matchParentSize(),contentAlignment=Alignment.CenterEnd) {
                     if(point!=null) LocationTiles(point,true,Modifier.fillMaxWidth(.58f).fillMaxHeight())
@@ -127,7 +137,7 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
                 Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=10.dp,bottom=17.dp),
                     verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     IpCard(title,ip,info,overview=true)
-                    if(geo==null || profile==null) Note(tr("正在补充网络信息…","Fetching network details…"))
+                    if(geo==null || profile==null) Pending(tr("正在补充网络信息","Fetching network details"))
                     else if(info.length()==0) Refresh {geo=null;profile=null;round++}
                 }
             }
@@ -152,14 +162,15 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
         if(info.optBoolean("is_mobile")) Badge(tr("移动网络","Mobile"))
         if(listOf("is_proxy","is_vpn","is_tor").any {info.optBoolean(it)}) Badge("Proxy / VPN / Tor")
     }
-    Row(verticalAlignment=Alignment.CenterVertically) {
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+    val fontScale=LocalDensity.current.fontScale
+    val address:@Composable (Modifier)->Unit={modifier->
+        Column(modifier,verticalArrangement=Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 val cc=flag(info.str("country_code","countryCode"))
                 if(cc.isNotBlank() && !Hidden.current) Text(cc+" ",fontSize=17.sp)
                 Text(masked(ip),Modifier.weight(1f,fill=false),fontSize=if(':' in ip) 16.sp else 21.sp,
                     lineHeight=26.sp,fontWeight=FontWeight.Bold,color=colors.primary)
-                if(!Hidden.current) IconButton(onClick={clipboard.setText(AnnotatedString(ip))},modifier=Modifier.size(31.dp)) {
+                if(!Hidden.current) IconButton(onClick={clipboard.setText(AnnotatedString(ip))},modifier=Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.ContentCopy,tr("复制地址","Copy address"),Modifier.size(15.dp),muted)
                 }
             }
@@ -168,10 +179,22 @@ fun JSONObject.localized(field:String,en:Boolean) = if(en) str(field+"En",field)
             Note(if(Hidden.current) "••••••" else listOf(info.str("isp","asOrganization"),
                 if(asn.isEmpty()) "" else "AS$asn").filter {it.isNotEmpty()}.joinToString(" · "))
         }
-        if(score!=null) Column(Modifier.padding(start=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-            CountUp(score,tone,true)
-            if(score==100 && overview) Badge(tr("♛ 满分信誉","♛ Perfect"),tone)
-            else Note(tr("IP 信誉分","IP score"),tone)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if(maxWidth<310.dp || fontScale>1.3f) Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            address(Modifier.fillMaxWidth())
+            if(score!=null) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                CountUp(score,tone)
+                if(score==100 && overview) Badge(tr("♛ 满分信誉","♛ Perfect"),tone)
+                else Note(tr("IP 信誉分","IP score"),tone)
+            }
+        } else Row(verticalAlignment=Alignment.CenterVertically) {
+            address(Modifier.weight(1f))
+            if(score!=null) Column(Modifier.padding(start=8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                CountUp(score,tone,true)
+                if(score==100 && overview) Badge(tr("♛ 满分信誉","♛ Perfect"),tone)
+                else Note(tr("IP 信誉分","IP score"),tone)
+            }
         }
     }
 }
@@ -242,7 +265,7 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
                 val ms=results[id].orEmpty()
                 val latency=median(ms)
                 HorizontalDivider(color=colors.outlineVariant)
-                Row(Modifier.fillMaxWidth().onGloballyPositioned {
+                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).onGloballyPositioned {
                     if(!started && !it.boundsInWindow().isEmpty) started=true
                 }.padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
                     Row(Modifier.weight(.42f),verticalAlignment=Alignment.CenterVertically) {
@@ -251,9 +274,12 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
                     }
                     Box(Modifier.weight(.32f)) {Samples(ms,5)}
                     Box(Modifier.weight(.26f),contentAlignment=Alignment.CenterEnd) {
-                        if(latency!=null) Badge("$latency ms",latencyColor(latency))
-                        else if(done[id]==true) Badge("×",colors.error)
-                        else Note(if(started) "…" else "—")
+                        Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                            if(started && done[id]!=true) WaitingOrb(compact=true)
+                            if(latency!=null) Badge("$latency ms",latencyColor(latency))
+                            else if(done[id]==true) Badge("×",colors.error)
+                            else if(!started) Note("—")
+                        }
                     }
                 }
             }
@@ -276,13 +302,17 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
         overviewSites.mapIndexed { i,site ->site.second to "https://icons.duckduckgo.com/ip3/${domains[i]}.ico"}.toMap()
     }
     val results=rememberSession("connectivity-results") { mutableStateMapOf<String,List<Int>>() }
+    var finished by rememberSession("connectivity-finished") {mutableStateOf(false)}
     SessionEffect("connectivity") {
-        all.chunked(6).forEach { batch -> coroutineScope {
-            batch.forEach { (_,url) -> launch { OneIpApi.sample(url) { results[url]=it } } }
-        } }
+        try {
+            all.chunked(6).forEach { batch -> coroutineScope {
+                batch.forEach { (_,url) -> launch { OneIpApi.sample(url) { results[url]=it } } }
+            } }
+        } finally {finished=true}
     }
     Panel(tr("网络连通性","Connectivity"),{
-        Row(Modifier.clickable {order=!order}.padding(end=5.dp),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
+            .toggleable(value=order,role=Role.Switch,onValueChange={order=it}).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
             Box(Modifier.size(26.dp,15.dp).background(if(order) colors.primary else colors.outlineVariant,CircleShape).padding(2.dp),
                 contentAlignment=if(order) Alignment.CenterEnd else Alignment.CenterStart) {
                 Box(Modifier.size(11.dp).background(Color.White,CircleShape))
@@ -291,26 +321,30 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
         }
         Link(tr("查看更多 ›","More ›")){go(Page.SITES,"")}
     },help=tr("每个站点测量八次。圆点代表每次 HTTP 请求，按速度排序使用成功响应的中位耗时。","Each dot is an HTTP sample. Sorting uses the median of successful responses.")) {
+        if(!finished) Pending(tr("正在采样网络延迟","Sampling network latency"))
         val sorted=if(order) all.sortedBy { median(results[it.second].orEmpty()) ?: Int.MAX_VALUE } else all
-        sorted.chunked(2).forEach { row ->
+        val columns=if(LocalDensity.current.fontScale>1.3f) 1 else 2
+        sorted.chunked(columns).forEach { row ->
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 row.forEach { (name,url) ->
                     val ms=results[url].orEmpty()
                     val latency=median(ms)
                     val tone=if(latency==null) muted else latencyColor(latency)
-                    Row(Modifier.weight(1f).background(colors.surfaceVariant,RoundedCornerShape(8.dp)).padding(8.dp),
-                        verticalAlignment=Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Column(Modifier.weight(1f).glassSurface(RoundedCornerShape(14.dp)).padding(10.dp),
+                        verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 SiteIcon(icons[url].orEmpty())
                                 Text(name,fontSize=12.sp,lineHeight=16.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             }
                             Samples(ms,4)
                         }
-                        Badge(latency?.let {"$it ms"} ?: if(ms.size>=2) "×" else "…",tone)
+                        if(latency!=null) Badge("$latency ms",tone)
+                        else if(ms.size>=2 && ms.takeLast(2).all {it<0}) Badge("×",colors.error)
+                        else WaitingOrb(compact=true)
                     }
                 }
-                if(row.size==1) Spacer(Modifier.weight(1f))
+                if(row.size<columns) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -397,6 +431,7 @@ private val exitCategories=linkedMapOf("all" to ("全部" to "All"),"ai" to ("AI
                 if(n>0) Link(exitTitle(state)+" · "+n+" ›") {chosen=state}
             }
         }
+        if(exits.size<sites.size) Pending(tr("检测站点出口 ","Checking site exits ")+exits.size+"/"+sites.size)
         Note(tr("已读取 ","Observed ")+exits.values.count {it.isNotEmpty()}+"/"+sites.size+tr(" 个站点的出口"," site exits"))
         if(expanded && exits.size<sites.size) LinearProgressIndicator(progress={exits.size.toFloat()/sites.size},modifier=Modifier.fillMaxWidth())
         if(expanded) {
@@ -481,6 +516,7 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
     var selected by rememberSaveable { mutableStateOf(initial) }
     var round by rememberSession("status-round") { mutableIntStateOf(0) }
     val states=rememberSession("status-results") { mutableStateMapOf<String,JSONObject>() }
+    val failures=rememberSession("status-failures") { mutableStateMapOf<String,Boolean>() }
     var checkedAt by rememberSession("status-time") {mutableLongStateOf(0L)}
     var checkedRound by rememberSession("status-checked-round") {mutableIntStateOf(-1)}
     val requestedRound=round
@@ -503,7 +539,13 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
                 val id=item.str("id")
                 val data=optional {OneIpApi.status(id)}
                 ensureActive()
-                if(data!=null || id !in states) states[id]=data ?: JSONObject()
+                if(data!=null) {
+                    states[id]=data
+                    failures.remove(id)
+                } else {
+                    failures[id]=true
+                    if(id !in states) states[id]=JSONObject()
+                }
             }
         }
         }
@@ -511,6 +553,7 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
         checkedRound=requestedRound
     }
     Panel(Page.STATUS.title()+"  "+states.size+"/"+services.size,{Refresh {round++}}) {
+        if(checkedRound!=requestedRound) Pending(tr("正在刷新服务状态","Refreshing service status"))
         Choices(listOf("")+services.map {it.str("group")}.distinct(),group,{ when(it) {
             "" -> tr("全部","All")
             "社区" -> tr(it,"Community")
@@ -524,15 +567,12 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
     val en=English.current
     val labels=listOf(tr("故障 / 维护","Issues"),tr("运行中","Healthy"),tr("待确认","Unknown"))
     val groups=services.filter {group.isBlank() || it.str("group")==group}.groupBy { item ->
-        when(states[item.str("id")]?.optJSONObject("status")?.str("indicator")) {
-            "critical","major","minor","maintenance"->0
-            "none"->1
-            else->2
-        }
+        statusSection(states[item.str("id")]?.optJSONObject("status")?.str("indicator"),
+            failures[item.str("id")] == true)
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         labels.forEachIndexed {i,label->
-            Column(Modifier.weight(1f).background(colors.surface,RoundedCornerShape(12.dp)).padding(11.dp)) {
+            Column(Modifier.weight(1f).glassSurface().padding(11.dp)) {
                 Note(label)
                 CountUp(groups[i].orEmpty().size,when(i) {0->colors.error;1->good;else->muted})
             }
@@ -549,12 +589,14 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
                 val data=states[id]
                 key(id) {
                     if(index>0) HorizontalDivider(color=colors.outlineVariant)
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).pressClick {selected=id}
+                    Column(Modifier.fillMaxWidth().heightIn(min=48.dp).clip(RoundedCornerShape(12.dp)).pressClick {selected=id}
                         .padding(vertical=7.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             SiteIcon(item.str("icon"))
                             Text(item.localized("name",en),Modifier.weight(1f),fontSize=14.sp,fontWeight=FontWeight.Medium)
-                            if(data==null) Note("…") else if(!data.has("status")) Badge(labels[2],muted) else Indicator(data)
+                            if(data==null) WaitingOrb(compact=true)
+                            else if(failures[id]==true || !data.has("status")) Badge(labels[2],muted)
+                            else Indicator(data)
                             Text("  ›",color=muted)
                         }
                         data?.rows("incidents")?.firstOrNull()?.let {Note(it.str("name"),colors.error)}
@@ -570,7 +612,9 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
             if(item.has("note")) Note(item.localized("note",en))
             if(data==null) Pending()
             else {
-                Indicator(data)
+                val stale=failures[selected]==true && data.has("status")
+                if(stale) Note(tr("本次刷新失败，以下为上次成功结果。","Refresh failed; showing the previous successful result."))
+                if(failures[selected]!=true) Indicator(data)
                 Note(data.optJSONObject("status")?.str("description").orEmpty())
                 Fact(tr("更新时间","Updated"),data.str("checkedAt","fetchedAt"))
                 Fact(tr("数据来源","Source"),data.str("source"))

@@ -51,6 +51,8 @@ private val scenarioNames=linkedMapOf(
 )
 
 internal fun accessStars(samples:List<Pair<Int,Int>>):Int? {
+    // Match the upstream HTTP rating: transport failures are excluded from the
+    // median, while an explicit non-2xx response (including 429) blocks a score.
     if(samples.any {it.first!=0 && it.first !in 200..299}) return null
     val times=samples.filter {it.first in 200..299}.map {it.second}.filter {it>=0}
     if(times.size<3) return null
@@ -130,7 +132,7 @@ internal fun accessAverage(ratings:List<Int>,total:Int):Double? =
         val stars=if(expired) emptyList() else sites.mapNotNull {accessStars(results[it.str("url")].orEmpty())}
         val avg=accessAverage(stars,sites.size)
         HorizontalDivider(color=colors.outlineVariant)
-        Row(Modifier.fillMaxWidth().pressClick {detail=group}.padding(vertical=5.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).pressClick {detail=group}.padding(vertical=5.dp),
             verticalAlignment=Alignment.CenterVertically) {
             Text(name,Modifier.weight(.44f),fontSize=13.sp,lineHeight=17.sp)
             Text(stars.size.toString()+"/"+sites.size,Modifier.weight(.24f),fontSize=12.sp,color=muted)

@@ -50,11 +50,12 @@ class SessionBucket(private val dispatcher: CoroutineDispatcher = Dispatchers.Ma
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun task(name: String, inputs: List<Any?>, block: suspend CoroutineScope.() -> Unit): Deferred<Unit> {
+    fun task(name: String, inputs: List<Any?>, start: CoroutineStart = CoroutineStart.DEFAULT,
+        block: suspend CoroutineScope.() -> Unit): Deferred<Unit> {
         val old = tasks[name]
         if (old != null && old.inputs == inputs) return old.value as Deferred<Unit>
         (old?.value as? Deferred<*>)?.cancel()
-        return scope.async(block = block).also { tasks[name] = Slot(inputs, it) }
+        return scope.async(start = start, block = block).also { tasks[name] = Slot(inputs, it) }
     }
 
     fun close() {
@@ -83,5 +84,5 @@ val DeviceSession = staticCompositionLocalOf<SessionBucket> { error("Missing dev
 /** Leaving a page cancels only the awaiter; a previously started automatic check finishes once. */
 @Composable fun SessionEffect(name: String, vararg inputs: Any?, block: suspend CoroutineScope.() -> Unit) {
     val bucket = Session.current
-    LaunchedEffect(bucket, name, *inputs) { bucket.task(name, inputs.toList(), block).await() }
+    LaunchedEffect(bucket, name, *inputs) { bucket.task(name, inputs.toList(), block = block).await() }
 }

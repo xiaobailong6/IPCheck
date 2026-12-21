@@ -28,6 +28,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import java.security.MessageDigest
 import java.util.Locale
@@ -43,7 +44,8 @@ private val platforms=listOf(
 @Composable fun AiSummary() {
     val go=Go.current
     Panel(tr("AI 访问概览","AI access"),help=tr("显示公开资源的响应时间。收到响应不能确认登录和对话功能可用。","Public resource latency does not verify login or chat availability.")) {
-        platforms.chunked(2).forEach { row ->
+        val columns=if(LocalDensity.current.fontScale>1.3f) 1 else 2
+        platforms.chunked(columns).forEach { row ->
             Row(horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                 row.forEach { (name,host,id) ->
                     Row(Modifier.weight(1f).pressClick {
@@ -52,7 +54,7 @@ private val platforms=listOf(
                             "Claude"->go(Page.CLAUDE,"")
                             else->go(Page.STATUS,id)
                         }
-                    }.padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                    }.heightIn(min=48.dp).padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
                         SiteIcon("https://icons.duckduckgo.com/ip3/$host.ico")
                         Text(if(name=="Qwen") tr("通义千问",name) else name,Modifier.weight(1f),fontSize=12.sp,lineHeight=16.sp)
                         Box(Modifier.width(58.dp),contentAlignment=Alignment.CenterEnd) {
@@ -66,7 +68,7 @@ private val platforms=listOf(
                                     }
                                     ((System.nanoTime()-start)/1_000_000).toInt()
                                 } ?: -1
-                            },pending={Note("…")}) { ms ->
+                            },pending={WaitingOrb(compact=true)}) { ms ->
                                 if(ms<0) Note("×",colors.error)
                                 else Note("$ms ms",if(ms<100) good else if(ms<400) Color(0xffb78013) else colors.error)
                             }
