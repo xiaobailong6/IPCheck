@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.shape.CircleShape
@@ -125,7 +124,7 @@ internal fun statusSection(indicator:String?,failed:Boolean):Int = when {
             val shape=RoundedCornerShape(20.dp)
             val gold=if(perfect) Modifier.background(Brush.linearGradient(listOf(Color(0xff0b111c),
                 Color(0xff181d2a),Color(0xff332a20)))).border(1.dp,Color(0xffbe9d5e),shape) else Modifier
-            Box(Modifier.fillMaxWidth().glassSurface(shape,raised=true).then(gold)
+            Box(Modifier.fillMaxWidth().glassSurface(shape).then(gold)
                 .pressClick {go(Page.IP,ip)}) {
                 if(!Hidden.current) Box(Modifier.matchParentSize(),contentAlignment=Alignment.CenterEnd) {
                     if(point!=null) LocationTiles(point,true,Modifier.fillMaxWidth(.58f).fillMaxHeight())
@@ -266,7 +265,7 @@ private val overviewSites=listOf("字节跳动" to "https://perfops.byte-test.co
                 val latency=median(ms)
                 HorizontalDivider(color=colors.outlineVariant)
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).onGloballyPositioned {
-                    if(!started && !it.boundsInWindow().isEmpty) started=true
+                    if(!started && it.isVisibleInWindow()) started=true
                 }.padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
                     Row(Modifier.weight(.42f),verticalAlignment=Alignment.CenterVertically) {
                         SiteIcon(site.str("icon"))
@@ -520,9 +519,9 @@ private fun classify(site:JSONObject,exits:Map<String,String>,reached:Map<String
     var checkedAt by rememberSession("status-time") {mutableLongStateOf(0L)}
     var checkedRound by rememberSession("status-checked-round") {mutableIntStateOf(-1)}
     val requestedRound=round
-    val lifecycle=(LocalContext.current as? MainActivity)?.lifecycle
+    val lifecycle=LocalAppLifecycle.current
     LaunchedEffect(lifecycle,requestedRound,checkedRound,checkedAt) {
-        lifecycle?.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             // A manual refresh or returning to a stale page must not start a timer
             // that cancels an in-flight batch before it can finish.
             if(checkedRound!=requestedRound) awaitCancellation()

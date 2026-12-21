@@ -194,20 +194,23 @@ private suspend fun stun(host:String,port:Int)=withContext(Dispatchers.IO) {
 @Composable fun RunControl(enabled:Boolean=true,autoStart:Boolean=false,block:suspend ()->Unit) {
     val bucket=Session.current
     var job by rememberSession("manual-job") { mutableStateOf<Job?>(null) }
+    var stopping by rememberSession("manual-stopping") {mutableStateOf(false)}
     var message by rememberSession("manual-message") { mutableStateOf("") }
     var round by rememberSession("manual-round") { mutableIntStateOf(0) }
     val stop=tr("已停止","Stopped")
     val done=tr("已完成","Complete")
     fun start() {
+        if(job!=null) return
         val nextRound=round+1
         round=nextRound
         message=""
+        stopping=false
         val next=bucket.task("manual-job",listOf(nextRound),start=CoroutineStart.LAZY) {
             val self=currentCoroutineContext().job
             try {block();ensureActive();message=done}
             catch(e:Exception) {
                 message=if(e is CancellationException) stop else e.message.orEmpty().take(130).ifEmpty {"Error"}
-            } finally {if(job===self) job=null}
+            } finally {if(job===self) {job=null;stopping=false}}
         }
         job=next
         next.start()
@@ -215,17 +218,20 @@ private suspend fun stun(host:String,port:Int)=withContext(Dispatchers.IO) {
     LaunchedEffect(enabled,autoStart) {
         if(enabled && autoStart && job==null && message.isEmpty()) start()
     }
+    val running=job!=null
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        GlassButton(enabled=enabled || job?.isActive==true,onClick={
-            if(job?.isActive==true) job?.cancel() else start()
+        GlassButton(enabled=!stopping && (enabled || running),onClick={
+            // Completion can arrive between drawing the button and delivering this click.
+            if(running) job?.let {stopping=true;it.cancel()} else start()
         }) {
-            if(job?.isActive==true) {
+            if(running) {
                 WaitingOrb(compact=true)
                 Spacer(Modifier.width(8.dp))
             }
-            Text(if(job==null) tr("开始检测","Start") else tr("停止检测","Stop test"))
+            Text(when {stopping->tr("正在停止","Stopping");running->tr("停止检测","Stop test");else->tr("开始检测","Start")})
         }
-        if(job?.isActive==true) Note(tr("检测进行中，请稍候…","Testing, please wait…"))
+        if(stopping) Note(tr("正在结束当前检测，请稍候…","Finishing the current test, please wait…"))
+        else if(running) Note(tr("检测进行中，请稍候…","Testing, please wait…"))
         else if(message.isNotEmpty()) Note(message)
     }
 }

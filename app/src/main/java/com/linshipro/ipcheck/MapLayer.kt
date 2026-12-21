@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -89,7 +88,7 @@ private suspend fun tile(context:Context,zoom:Int,x:Int,y:Int):ImageBitmap=mapSl
     var visible by remember {mutableStateOf(false)}
     val density=LocalDensity.current
     BoxWithConstraints(modifier.clip(RoundedCornerShape(if(background) 0.dp else 9.dp))
-        .onGloballyPositioned {visible=!it.boundsInWindow().isEmpty}) {
+        .onGloballyPositioned {visible=it.isVisibleInWindow()}) {
         val edge=with(density) {256.dp.toPx()}
         val (cx,cy)=point.tilePoint(zoom)
         val left=cx-constraints.maxWidth/(2.0*edge)
@@ -111,9 +110,9 @@ private suspend fun tile(context:Context,zoom:Int,x:Int,y:Int):ImageBitmap=mapSl
                 } }
             }
         }
-        val alpha by animateFloatAsState(if(images.size==region.size && images.isNotEmpty()) 1f else 0f,
+        val alpha by animateFloatAsState(if(images.isNotEmpty()) 1f else 0f,
             tween(380),label="tiles")
-        if(alpha<1f) WorldMap(point.lat,point.lon,compact=true)
+        if(alpha<1f || images.size<region.size) WorldMap(point.lat,point.lon,compact=true)
         val filter=remember(dark,background) {
             when {
                 dark -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(

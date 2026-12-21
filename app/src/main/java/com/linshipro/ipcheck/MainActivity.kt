@@ -40,8 +40,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -115,7 +113,7 @@ class MainActivity : ComponentActivity() {
             )
             MaterialTheme(colorScheme=palette) {
                 CompositionLocalProvider(English provides en, Hidden provides hide, LocalContentColor provides palette.onSurface) {
-                    WaitingMotionHost {
+                    WaitingMotionHost(lifecycle) {
                     Shell(memory, dark, { dark=!dark; prefs.edit().putBoolean("dark",dark).apply() },
                         { en=!en; prefs.edit().putBoolean("en",en).apply() },
                         { hide=!hide; prefs.edit().putBoolean("hide",hide).apply() })
@@ -217,7 +215,7 @@ class MainActivity : ComponentActivity() {
             val shape = RoundedCornerShape(36.dp)
             Row(Modifier.align(Alignment.BottomCenter).onSizeChanged {navHeight=it.height}
                 .padding(horizontal=14.dp,vertical=10.dp).widthIn(max=490.dp)
-                .fillMaxWidth().glassSurface(shape,raised=true).padding(4.dp)) {
+                .fillMaxWidth().glassSurface(shape).padding(4.dp)) {
                 nav.forEachIndexed { i,p ->
                     val active = i==page.tab
                     val tint by animateColorAsState(if(active) colors.primary else muted,label="tab color")
@@ -263,7 +261,7 @@ class MainActivity : ComponentActivity() {
 }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Panel(title:String="", action: (@Composable ()->Unit)?=null, help:String?=null, body:@Composable ColumnScope.()->Unit) {
-    Column(Modifier.fillMaxWidth().glassSurface(raised=true).padding(14.dp),
+    Column(Modifier.fillMaxWidth().glassSurface().padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(9.dp)) {
         if(title.isNotBlank()) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {

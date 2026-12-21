@@ -1,5 +1,6 @@
 package com.linshipro.ipcheck
 
+import android.animation.ValueAnimator
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.*
@@ -17,20 +18,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,15 +38,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.collectLatest
+import androidx.lifecycle.LifecycleEventObserver
 
 /** Static optical layers: no per-card live blur or animated full-screen shader. */
 @Composable fun Modifier.glassSurface(
     shape:Shape=RoundedCornerShape(20.dp),
-    accent:Color=colors.primary,
-    raised:Boolean=false
+    accent:Color=colors.primary
 ):Modifier {
     val surface=colors.surface
     val dark=surface.luminance()<.5f
@@ -55,11 +52,11 @@ import kotlinx.coroutines.flow.collectLatest
         surface.copy(if(dark) .88f else .82f),
         lerp(surface,accent,.07f).copy(.94f)))
     val edge=Brush.linearGradient(listOf(
-        Color.White.copy(if(dark) .26f else .98f),
-        accent.copy(if(dark) .13f else .19f),
-        Color.White.copy(if(dark) .09f else .7f)))
-    return then(if(raised) Modifier.shadow(6.dp,shape,clip=false) else Modifier)
-        .clip(shape).background(fill).border(1.dp,edge,shape)
+        Color.White.copy(if(dark) .18f else .72f),
+        accent.copy(if(dark) .09f else .12f),
+        Color.White.copy(if(dark) .06f else .45f)))
+    // Keep every optical layer inside the rounded outline; no external elevation band.
+    return clip(shape).background(fill).border(1.dp,edge,shape)
 }
 
 @Composable fun Modifier.glassBackdrop():Modifier {
@@ -88,52 +85,48 @@ import kotlinx.coroutines.flow.collectLatest
         contentPadding=PaddingValues(horizontal=16.dp,vertical=10.dp),content=content)
 }
 
-@Stable private class WaitingMotion {
-    val phase=Animatable(0f)
-    var visibleCount by mutableIntStateOf(0)
-}
-private val LocalWaitingMotion=staticCompositionLocalOf<WaitingMotion?> {null}
+val LocalAppLifecycle=staticCompositionLocalOf<Lifecycle> {error("Missing activity lifecycle")}
+private val LocalWaitingAnimation=compositionLocalOf {false}
 
-/** One clock for all visible waiting glyphs; only Canvas draw observes each frame. */
-@Composable fun WaitingMotionHost(content:@Composable ()->Unit) {
-    val motion=remember {WaitingMotion()}
-    val lifecycle=(LocalContext.current as? MainActivity)?.lifecycle
-    val needed=motion.visibleCount>0
-    LaunchedEffect(motion,lifecycle,needed) {
-        if(needed && lifecycle!=null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val durationScale=coroutineContext[MotionDurationScale]
-            snapshotFlow {durationScale?.scaleFactor ?: 1f}.collectLatest {scale->
-                // Disabled system animations must never become a tight, zero-duration loop.
-                if(scale<=0f) motion.phase.snapTo(.2f)
-                else while(isActive) {
-                    motion.phase.snapTo(0f)
-                    motion.phase.animateTo(1f,tween(1400,easing=LinearEasing))
-                }
-            }
+/** Receive the actual activity lifecycle, including when LocalContext is a theme wrapper. */
+@Composable fun WaitingMotionHost(lifecycle:Lifecycle,content:@Composable ()->Unit) {
+    var resumed by remember(lifecycle) {mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
+    var systemAnimations by remember(lifecycle) {mutableStateOf(ValueAnimator.areAnimatorsEnabled())}
+    DisposableEffect(lifecycle) {
+        val observer=LifecycleEventObserver {_,_->
+            resumed=lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            systemAnimations=ValueAnimator.areAnimatorsEnabled()
         }
+        lifecycle.addObserver(observer)
+        onDispose {lifecycle.removeObserver(observer)}
     }
-    CompositionLocalProvider(LocalWaitingMotion provides motion,content=content)
+    val durationScale=rememberCoroutineScope().coroutineContext[MotionDurationScale]
+    val enabled=durationScale?.scaleFactor?.let {it>0f} ?: systemAnimations
+    CompositionLocalProvider(LocalAppLifecycle provides lifecycle,
+        LocalWaitingAnimation provides (resumed && enabled),content=content)
 }
 
+/** Intersect with the root window as well as any ancestor clipping (scroll containers). */
+internal fun LayoutCoordinates.isVisibleInWindow():Boolean {
+    if(!isAttached) return false
+    val bounds=boundsInWindow()
+    val window=findRootCoordinates().boundsInWindow()
+    return !bounds.isEmpty && !window.isEmpty && bounds.overlaps(window)
+}
+
+/** Compose owns the rotation and changing arc; no optional custom clock can freeze it. */
 @Composable fun WaitingOrb(modifier:Modifier=Modifier,compact:Boolean=false,
     label:String=tr("正在检测","Testing")) {
-    val motion=LocalWaitingMotion.current
     var visible by remember {mutableStateOf(false)}
-    DisposableEffect(motion,visible) {
-        if(visible && motion!=null) motion.visibleCount++
-        onDispose {if(visible && motion!=null) motion.visibleCount--}
-    }
+    val animate=LocalWaitingAnimation.current && visible
     val tint=colors.primary
-    Canvas(modifier.size(if(compact) 16.dp else 22.dp)
-        .onGloballyPositioned {visible=!it.boundsInWindow().isEmpty}
-        .semantics {contentDescription=label;progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate}) {
-        val stroke=Stroke(width=2.dp.toPx(),cap=StrokeCap.Round)
-        val radius=size.minDimension/2-stroke.width
-        drawCircle(tint.copy(.08f))
-        drawCircle(tint.copy(.16f),radius,style=stroke)
-        if(visible) drawArc(tint,startAngle=(motion?.phase?.value ?: .2f)*360f-90f,
-            sweepAngle=105f,useCenter=false,topLeft=Offset(stroke.width,stroke.width),
-            size=androidx.compose.ui.geometry.Size(radius*2,radius*2),style=stroke)
+    Box(modifier.size(if(compact) 16.dp else 22.dp)
+        .onGloballyPositioned {visible=it.isVisibleInWindow()}
+        .clearAndSetSemantics {contentDescription=label;progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate},
+        contentAlignment=Alignment.Center) {
+        if(animate) CircularProgressIndicator(Modifier.fillMaxSize(),color=tint,strokeWidth=2.dp,
+            trackColor=tint.copy(.12f))
+        else Icon(Icons.Outlined.HourglassEmpty,null,Modifier.fillMaxSize(),tint)
     }
 }
 
@@ -176,7 +169,7 @@ private val LocalWaitingMotion=staticCompositionLocalOf<WaitingMotion?> {null}
                 scaleX=.91f+.09f*entrance.value
                 scaleY=scaleX
                 translationY=(1f-entrance.value)*14.dp.toPx()
-            }.glassSurface(shape,raised=true)
+            }.glassSurface(shape)
                 .clickable(interactionSource=inside,indication=null) {}
                 .padding(start=20.dp,end=16.dp,top=12.dp,bottom=20.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {

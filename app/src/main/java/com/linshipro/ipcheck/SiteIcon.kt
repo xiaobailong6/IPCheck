@@ -11,7 +11,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -52,7 +51,7 @@ private val iconSlots=Semaphore(2)
             }
         }
     }
-    val box=Modifier.padding(end=5.dp).size(15.dp).onGloballyPositioned { visible=!it.boundsInWindow().isEmpty }
+    val box=Modifier.padding(end=5.dp).size(15.dp).onGloballyPositioned { visible=it.isVisibleInWindow() }
     val bitmap=icon
     if(bitmap==null) Icon(Icons.Outlined.Language,null,box,muted)
     else Image(bitmap.asImageBitmap(),null,box)
